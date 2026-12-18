@@ -14,16 +14,47 @@ Spec Conformance Test Matrix).
 - **1 day = 1 session**: at most one start/end per calendar day; days with no entries are Leave days.
 - **Local-first**: the CLI/TUI writes directly to an embedded SQLite database. No background service needed.
 
-## Build & install
+## Install
+
+Prebuilt binaries (no Rust toolchain needed) are on
+[GitHub Releases](https://github.com/MaheswarenSaravanan/PAT/releases/latest).
+
+**macOS** (Apple Silicon)
+```bash
+tar -xzf pat-macos-*.tar.gz
+sudo mv pat /usr/local/bin/
+xattr -d com.apple.quarantine /usr/local/bin/pat 2>/dev/null || true  # unsigned build
+pat --version
+```
+
+**Linux** (x86_64)
+```bash
+sudo dpkg -i pat_*_amd64.deb        # Debian/Ubuntu
+sudo rpm -i pat-*.rpm               # Fedora/RHEL/SUSE (if published)
+# or any distro:
+tar -xzf pat-linux-x64.tar.gz && sudo mv pat /usr/local/bin/
+```
+
+**Windows** (x64)
+Unzip `pat-windows-x64.zip`, then run `pat.exe` or add its folder to `PATH`.
+SmartScreen may warn on first run (unsigned build): *More info → Run anyway*.
+
+**First run:** semantic search downloads a ~80 MB embedding model once
+(needs internet); everything else works fully offline.
+
+One-line installer (latest release, installs to `~/.local/bin`):
+
+```bash
+bash <(curl -sL https://raw.githubusercontent.com/MaheswarenSaravanan/PAT/main/scripts/install.sh)
+```
+
+### Build from source
 
 ```bash
 cargo build --release
 # binary: target/release/pat
 # (optionally copy it into your PATH, e.g. /usr/local/bin or ~/.local/bin)
 ```
-
-First run of semantic search downloads the embedding model (~80 MB, `all-MiniLM-L6-v2`,
-cached afterwards; needs network once). Everything else works fully offline.
 
 ## CLI
 

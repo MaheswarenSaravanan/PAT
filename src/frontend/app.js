@@ -1,12 +1,14 @@
 "use strict";
-// PAT dashboard — spec §6. Vanilla JS, no build step, served from the binary.
+// PAT dashboard — 3 pages: today's dashboard / analytics / semantic search.
 // Color palette + hash mirror the TUI theme (src/tui/mod.rs `mod theme`).
 const $ = (s) => document.querySelector(s);
 
 const PALETTE = ["#4f8ef7", "#f76e6e", "#5bc98c", "#e8b84d", "#b07ce8", "#4dc3e8", "#e87cb0", "#8ce84d"];
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const VIEWS = ["dashboard", "analytics", "search"];
 
 const state = {
+  view: "dashboard",
   from: "", to: "", participant: "",
   activities: [], categories: [], stats: null, editing: null,
 };
@@ -42,34 +44,38 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
-// ---- data --------------------------------------------------------------------
-async function loadAll() {
-  const q = "from=" + state.from + "&to=" + state.to;
-  const [acts, stats, collab, cats] = await Promise.all([
-    fetch("/api/activities?" + q).then((r) => r.json()),
-    fetch("/api/stats?" + q).then((r) => r.json()),
-    fetch("/api/collaborators?" + q).then((r) => r.json()),
-    fetch("/api/categories").then((r) => r.json()),
-  ]);
-  state.activities = acts;
-  state.categories = cats;
-  state.stats = stats;
-  renderStats();
-  renderTimeline();
-  renderBreakdown(stats);
-  renderCollab(collab);
+// ---- page switching (hash-routed, so pages are refresh/shareable) -----------
+function showView(name, pushHash = true) {
+  if (!VIEWS.includes(name)) name = "dashboard";
+  state.view = name;
+  document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + name));
+  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.view === name));
+  if (pushHash && location.hash !== "#" + name) location.hash = "#" + name;
+  if (name === "dashboard") loadDashboard();
+  else if (name === "analytics") loadAnalytics();
+  else $("#search-q").focus();
 }
 
-// ---- summary stat cards --------------------------------------------------------
-function renderStats() {
-  const box = $("#stats-cards");
-  const stats = state.stats || { total_minutes: 0, by_category: [] };
-  const days = new Set(state.activities.map((a) => ymd(new Date(a.start_time)))).size;
-  const dayCount = Math.max(1, Math.round((new Date(state.to) - new Date(state.from)) / 86400000) + 1);
+// ---- page 1: today dashboard -------------------------------------------------
+async function loadDashboard() {
+  const today = ymd(new Date());
+  const q = "from=" + today + "&to=" + today;
+  const [acts, stats] = await Promise.all([
+    fetch("/api/activities?" + q).then((r) => r.json()),
+    fetch("/api/stats?" + q).then((r) => r.json()),
+  ]);
+  $("#today-note").textContent = new Date().toLocaleDateString(undefined, {
+    weekday: "long", month: "short", day: "numeric", year: "numeric",
+  });
+  renderStats($("#dash-cards"), acts, stats);
+  renderTimeline($("#dash-timeline"), acts, today, today, null);
+}
+
+function renderStats(box, activities, stats) {
   const cards = [
     { value: fmtDur(stats.total_minutes), label: "total time", accent: "#4f8ef7" },
-    { value: days + " / " + dayCount, label: "active days", accent: "#5bc98c" },
-    { value: state.activities.length, label: "activities", accent: "#b07ce8" },
+    { value: activities.length ? "1" : "0", label: "active days", accent: "#5bc98c" },
+    { value: activities.length, label: "activities", accent: "#b07ce8" },
     { value: stats.by_category.length, label: "categories", accent: "#e8b84d" },
   ];
   box.innerHTML = cards.map((c) =>
@@ -80,10 +86,9 @@ function renderStats() {
 }
 
 // ---- hour axis ------------------------------------------------------------------
-function renderAxis() {
-  const axis = $("#axis");
-  axis.innerHTML = '<div class="axis-spacer"></div><div class="axis-ticks"></div>';
-  const ticks = axis.querySelector(".axis-ticks");
+function renderAxis(box) {
+  box.innerHTML = '<div class="axis-spacer"></div><div class="axis-ticks"></div>';
+  const ticks = box.querySelector(".axis-ticks");
   for (let h = 0; h <= 24; h += 3) {
     const t = document.createElement("span");
     t.style.left = (h / 24 * 100) + "%";
@@ -92,17 +97,16 @@ function renderAxis() {
   }
 }
 
-// ---- spec §6.1: daily timeline ---------------------------------------------------
-function renderTimeline() {
-  const box = $("#timeline");
+// ---- timeline (shared by dashboard = today, analytics = range) -------------------
+function renderTimeline(box, activities, from, to, participant) {
   box.innerHTML = "";
-  const from = new Date(state.from + "T00:00:00"), to = new Date(state.to + "T00:00:00");
+  const startDate = new Date(from + "T00:00:00"), endDate = new Date(to + "T00:00:00");
   const byDay = {};
-  for (const a of state.activities) {
+  for (const a of activities) {
     const day = ymd(new Date(a.start_time));
     (byDay[day] = byDay[day] || []).push(a);
   }
-  for (let d = new Date(from); d <= to; d.setDate(d.getDate() + 1)) {
+  for (let d = new Date(startDate); d <= endDate; d.setDate(d.getDate() + 1)) {
     const key = ymd(d);
     const acts = byDay[key] || [];
     const row = document.createElement("div");
@@ -134,8 +138,8 @@ function renderTimeline() {
         (a.participants.length ? " · " + a.participants.join(", ") : "") +
         (a.description ? " — " + a.description : "") +
         (a.end_time ? "" : " (active)");
-      if (state.participant) {
-        if (a.participants.includes(state.participant)) block.classList.add("highlight");
+      if (participant) {
+        if (a.participants.includes(participant)) block.classList.add("highlight");
         else block.classList.add("dimmed");
       }
       block.addEventListener("click", () => openEditor(a));
@@ -159,6 +163,28 @@ function renderTimeline() {
     row.appendChild(track);
     box.appendChild(row);
   }
+}
+
+// ---- page 2: analytics -------------------------------------------------------------
+async function loadAnalytics() {
+  const q = "from=" + state.from + "&to=" + state.to;
+  const [acts, stats, collab, cats] = await Promise.all([
+    fetch("/api/activities?" + q).then((r) => r.json()),
+    fetch("/api/stats?" + q).then((r) => r.json()),
+    fetch("/api/collaborators?" + q).then((r) => r.json()),
+    fetch("/api/categories").then((r) => r.json()),
+  ]);
+  state.activities = acts;
+  state.categories = cats;
+  state.stats = stats;
+  $("#range-note").textContent = formatRange();
+  renderAnalyticsTimeline();
+  renderBreakdown(stats);
+  renderCollab(collab);
+}
+
+function renderAnalyticsTimeline() {
+  renderTimeline($("#timeline"), state.activities, state.from, state.to, state.participant || null);
 }
 
 // ---- spec §6.2: breakdown (stacked bar + legend) ------------------------------------
@@ -223,18 +249,18 @@ function renderCollab(list) {
   });
 }
 
-// ---- participant filter chip ---------------------------------------------------------------
+// ---- participant filter chip (analytics page) ------------------------------------------------
 function setParticipantFilter(name) {
   state.participant = name;
   $("#participant-filter").value = name;
   updateChip();
-  renderTimeline();
+  renderAnalyticsTimeline();
 }
 function clearParticipantFilter() {
   state.participant = "";
   $("#participant-filter").value = "";
   updateChip();
-  renderTimeline();
+  renderAnalyticsTimeline();
 }
 function updateChip() {
   const chip = $("#filter-chip");
@@ -246,12 +272,16 @@ function updateChip() {
   }
 }
 
-// ---- spec §6.4: semantic search --------------------------------------------------------------------------------
+// ---- page 3: semantic search --------------------------------------------------------------------------------
+// Idle: only the bar exists, so it sits centered on the page. Once results render,
+// bar + results form one group that stays vertically centered — the bar rides at
+// its top (see #view-search.active in style.css).
 let searchTimer = null;
 function onSearchInput() {
   clearTimeout(searchTimer);
+  const q = $("#search-q").value.trim();
+  $("#search-hint").style.display = q ? "none" : "";
   searchTimer = setTimeout(() => {
-    const q = $("#search-q").value.trim();
     if (!q) { $("#search-results").innerHTML = ""; return; }
     fetch("/api/search?q=" + encodeURIComponent(q))
       .then((r) => r.json())
@@ -261,6 +291,7 @@ function onSearchInput() {
 }
 function scoreClass(s) { return s >= 0.6 ? "score-high" : s >= 0.35 ? "score-mid" : "score-low"; }
 function renderSearch(results) {
+  $("#search-hint").style.display = "none";
   const box = $("#search-results");
   box.innerHTML = "";
   if (!results.length) {
@@ -333,7 +364,9 @@ async function saveEditor() {
   });
   if (r.status === 204) {
     closeEditor();
-    loadAll();
+    // Refresh whatever page is showing.
+    if (state.view === "dashboard") loadDashboard();
+    else if (state.view === "analytics") loadAnalytics();
   } else {
     const msg = await r.text();
     $("#ed-error").textContent = "Error: " + msg;
@@ -342,17 +375,25 @@ async function saveEditor() {
 
 // ---- init ------------------------------------------------------------------------------------------------
 function init() {
-  setRange(daysAgo(6), new Date()); // spec §6.1 default: last 7 days
-  renderAxis();
-  $("#from").addEventListener("change", (e) => { state.from = e.target.value; $("#range-note").textContent = formatRange(); loadAll(); });
-  $("#to").addEventListener("change", (e) => { state.to = e.target.value; $("#range-note").textContent = formatRange(); loadAll(); });
+  setRange(daysAgo(6), new Date()); // analytics default: last 7 days
+  renderAxis($("#axis"));
+  renderAxis($("#dash-axis"));
+  document.querySelectorAll(".tab").forEach((b) =>
+    b.addEventListener("click", () => showView(b.dataset.view))
+  );
+  window.addEventListener("hashchange", () => {
+    const v = location.hash.replace("#", "");
+    if (VIEWS.includes(v) && v !== state.view) showView(v, false);
+  });
+  $("#from").addEventListener("change", (e) => { state.from = e.target.value; $("#range-note").textContent = formatRange(); loadAnalytics(); });
+  $("#to").addEventListener("change", (e) => { state.to = e.target.value; $("#range-note").textContent = formatRange(); loadAnalytics(); });
   document.querySelectorAll("[data-range]").forEach((b) =>
     b.addEventListener("click", () => {
       const v = b.getAttribute("data-range");
       if (v === "7") setRange(daysAgo(6), new Date());
       else if (v === "30") setRange(daysAgo(29), new Date());
       else { const d = new Date(); setRange(new Date(d.getFullYear(), d.getMonth(), 1), d); }
-      loadAll();
+      loadAnalytics();
     })
   );
   let pTimer;
@@ -362,7 +403,7 @@ function init() {
     pTimer = setTimeout(() => {
       state.participant = val.trim();
       updateChip();
-      renderTimeline();
+      renderAnalyticsTimeline();
     }, 200);
   });
   $("#filter-chip").addEventListener("click", clearParticipantFilter);
@@ -373,6 +414,8 @@ function init() {
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !$("#editor").classList.contains("hidden")) closeEditor();
   });
-  loadAll();
+  // Deep-linkable pages: #dashboard / #analytics / #search
+  const initial = location.hash.replace("#", "");
+  showView(VIEWS.includes(initial) ? initial : "dashboard", false);
 }
 document.addEventListener("DOMContentLoaded", init);

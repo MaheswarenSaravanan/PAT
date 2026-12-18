@@ -12,47 +12,70 @@
       <span class="brand-mark">◉ PAT</span>
       <span class="brand-sub">Personal Activity Tracker</span>
     </div>
-    <div class="controls">
-      <label>From <input type="date" id="from"></label>
-      <label>To <input type="date" id="to"></label>
-      <div class="presets">
-        <button data-range="7">7 days</button>
-        <button data-range="30">30 days</button>
-        <button data-range="month">This month</button>
-      </div>
-      <div class="filter-wrap">
-        <input type="text" id="participant-filter" placeholder="Filter by participant…">
-        <span id="filter-chip" class="chip hidden" title="Click to clear the filter"></span>
-      </div>
-    </div>
+    <nav class="tabs" aria-label="Pages">
+      <button class="tab active" data-view="dashboard">Dashboard</button>
+      <button class="tab" data-view="analytics">Analytics</button>
+      <button class="tab" data-view="search">Search</button>
+    </nav>
   </header>
   <main>
-    <section class="cards" id="stats-cards" aria-label="Summary"></section>
-
-    <section id="timeline-sec">
-      <div class="sec-head">
-        <h2>Daily timeline</h2>
-        <span class="sec-note" id="range-note"></span>
+    <!-- Page 1 · today's dashboard: stats + today-only timeline -->
+    <div class="view active" id="view-dashboard">
+      <div class="page-head">
+        <h2>Today</h2>
+        <span class="sec-note" id="today-note"></span>
       </div>
-      <div class="axis" id="axis"></div>
-      <div id="timeline"></div>
-    </section>
-
-    <section id="breakdown-sec">
-      <h2>Category &amp; time breakdown</h2>
-      <div id="breakdown"></div>
-    </section>
-
-    <div class="two-col">
-      <section id="collab-sec">
-        <h2>Collaborator insights</h2>
-        <div id="collaborators"></div>
+      <div class="cards" id="dash-cards" aria-label="Today summary"></div>
+      <section id="dash-timeline-sec">
+        <div class="sec-head">
+          <h2>Timeline</h2>
+          <span class="sec-note">click a block to edit</span>
+        </div>
+        <div class="axis" id="dash-axis"></div>
+        <div id="dash-timeline"></div>
       </section>
-      <section id="search-sec">
-        <h2>Semantic search</h2>
-        <input id="search-q" type="text" placeholder="Search activity descriptions — e.g. “login bug”…">
-        <div id="search-results"></div>
+    </div>
+
+    <!-- Page 2 · analytics: date / participant filters + timeline + breakdown + collaborators -->
+    <div class="view" id="view-analytics">
+      <div class="controls">
+        <label>From <input type="date" id="from"></label>
+        <label>To <input type="date" id="to"></label>
+        <div class="presets">
+          <button data-range="7">7 days</button>
+          <button data-range="30">30 days</button>
+          <button data-range="month">This month</button>
+        </div>
+        <div class="filter-wrap">
+          <input type="text" id="participant-filter" placeholder="Filter by participant…">
+          <span id="filter-chip" class="chip hidden" title="Click to clear the filter"></span>
+        </div>
+      </div>
+      <section id="timeline-sec">
+        <div class="sec-head">
+          <h2>Daily timeline</h2>
+          <span class="sec-note" id="range-note"></span>
+        </div>
+        <div class="axis" id="axis"></div>
+        <div id="timeline"></div>
       </section>
+      <div class="two-col">
+        <section id="breakdown-sec">
+          <h2>Category &amp; time breakdown</h2>
+          <div id="breakdown"></div>
+        </section>
+        <section id="collab-sec">
+          <h2>Collaborator insights</h2>
+          <div id="collaborators"></div>
+        </section>
+      </div>
+    </div>
+
+    <!-- Page 3 · semantic search: bar centered while idle; bar+results centered as one block once results arrive -->
+    <div class="view" id="view-search">
+      <input id="search-q" type="text" placeholder="Search activity descriptions — e.g. “login bug”…">
+      <div class="search-hint" id="search-hint">Results appear here — try “login bug” or “workout session”</div>
+      <div id="search-results"></div>
     </div>
   </main>
 

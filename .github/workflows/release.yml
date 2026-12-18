@@ -1,0 +1,129 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bin: pat.exe
+            asset: pat-windows-x64.zip
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            bin: pat
+            asset: pat-linux-x64.tar.gz
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            bin: pat
+            asset: pat-macos-arm64.tar.gz
+          # Apple Silicon only + no Linux ARM64 — confirmed by user 2026-12-18.
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release --target ${{ matrix.target }}
+      - name: Strip (unix)
+        if: runner.os != 'Windows'
+        run: strip "target/${{ matrix.target }}/release/${{ matrix.bin }}" || true
+      - name: Package (unix)
+        if: runner.os != 'Windows'
+        run: |
+          mkdir dist
+          cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" dist/pat
+          cp README.md LICENSE dist/
+          tar -czf "${{ matrix.asset }}" -C dist pat README.md LICENSE
+      - name: Package (windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/pat.exe" dist/pat.exe
+          Copy-Item README.md dist/
+          Copy-Item LICENSE dist/
+          Compress-Archive -Path dist/pat.exe, dist/README.md, dist/LICENSE -DestinationPath "${{ matrix.asset }}"
+      - name: Smoke test — version (unix)
+        if: runner.os != 'Windows'
+        run: "target/${{ matrix.target }}/release/${{ matrix.bin }} --version"
+        # expected output: "pat 0.1.1"
+      - name: Smoke test — version (windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: "& \"target/${{ matrix.target }}/release/pat.exe\" --version"
+      - name: Smoke test — server cycle (unix)
+        if: runner.os != 'Windows'
+        run: |
+          B=target/${{ matrix.target }}/release/${{ matrix.bin }}
+          $B server start --port 3999 --no-browser
+          sleep 2
+          curl -sf http://127.0.0.1:3999/api/categories
+          echo
+          $B server stop
+        # expected: prints the categories JSON, then "Dashboard stopped."
+      - name: Smoke test — server cycle (windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $exe = "target/${{ matrix.target }}/release/pat.exe"
+          & $exe server start --port 3999 --no-browser
+          Start-Sleep -Seconds 2
+          (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:3999/api/categories).Content
+          & $exe server stop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+
+  linux-packages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install cargo-deb
+        run: cargo install cargo-deb --locked
+      - name: Build .deb
+        run: cargo deb
+      - name: Build .rpm (experimental, non-blocking)
+        continue-on-error: true
+        run: |
+          cargo install cargo-rpm --locked
+          cargo rpm build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages
+          path: |
+            target/debian/*.deb
+            target/*.rpm
+
+  release:
+    needs: [build, linux-packages]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Checksums
+        working-directory: assets
+        run: |
+          sha256sum *.zip *.tar.gz *.deb *.rpm 2>/dev/null > sha256sums.txt || sha256sum * > sha256sums.txt
+          cat sha256sums.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          files: assets/*
+          generate_release_notes: true
+          fail_on_unmatched_files: true

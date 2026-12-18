@@ -40,6 +40,8 @@ mod theme {
         (0x8C, 0xE8, 0x4D), // lime
     ];
     pub const ACCENT: Color = Color::Rgb(0x4F, 0x8E, 0xF7);
+    pub const PURPLE: Color = Color::Rgb(0xB0, 0x7C, 0xE8);
+    pub const CYAN: Color = Color::Rgb(0x4D, 0xC3, 0xE8);
     pub const DANGER: Color = Color::Rgb(0xF7, 0x6E, 0x6E);
     pub const SUCCESS: Color = Color::Rgb(0x5B, 0xC9, 0x8C);
     pub const WARN: Color = Color::Rgb(0xE8, 0xB8, 0x4D);
@@ -548,6 +550,25 @@ fn screen_label(screen: &Screen) -> &'static str {
     }
 }
 
+/// Big ASCII "PAT" banner (ANSI-shadow style, 6 rows), one palette color
+/// per letter — like the Hermes TUI's hero header.
+fn pat_banner() -> Vec<Line<'static>> {
+    const P: [&str; 6] = ["██████╗ ", "██╔══██╗", "██████╔╝", "██╔═══╝ ", "██║     ", "╚═╝     "];
+    const A: [&str; 6] = [" █████╗ ", "██╔══██╗", "███████║", "██╔══██║", "██║  ██║", "╚═╝  ╚═╝"];
+    const T: [&str; 6] = ["████████╗", "╚══██╔══╝", "   ██║   ", "   ██║   ", "   ██║   ", "   ╚═╝   "];
+    (0..6)
+        .map(|i| {
+            Line::from(vec![
+                Span::styled(P[i], Style::default().fg(theme::ACCENT)),
+                Span::raw(" "),
+                Span::styled(A[i], Style::default().fg(theme::PURPLE)),
+                Span::raw(" "),
+                Span::styled(T[i], Style::default().fg(theme::CYAN)),
+            ])
+        })
+        .collect()
+}
+
 fn render_header(f: &mut Frame, area: Rect, app: &App) {
     let now = Local::now();
     let plural = if app.today_count == 1 {
@@ -555,29 +576,56 @@ fn render_header(f: &mut Frame, area: Rect, app: &App) {
     } else {
         "activities"
     };
-    let line = Line::from(vec![
-        Span::styled(
-            "◉ PAT",
-            Style::default().fg(theme::ACCENT).add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            "  Personal Activity Tracker",
-            Style::default().fg(theme::DIM),
-        ),
-        Span::styled(
-            format!("     {}   ", now.format("%a %Y-%m-%d %H:%M")),
-            Style::default().fg(theme::TEXT),
-        ),
-        Span::styled(
-            format!("·  {} {} today", app.today_count, plural),
-            Style::default().fg(theme::DIM),
-        ),
-    ]);
     let block = Block::default()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
         .border_style(Style::default().fg(theme::BORDER));
-    f.render_widget(Paragraph::new(line).block(block), area);
+    if area.height >= 8 && area.width >= 46 {
+        // Hero header: big ASCII PAT banner with session info beside it.
+        let inner = block.inner(area); // compute before the block is moved into render_widget
+        f.render_widget(block, area);
+        let cols = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Length(28), Constraint::Min(0)])
+            .split(inner);
+        f.render_widget(Paragraph::new(pat_banner()), cols[0]);
+        let info = Paragraph::new(vec![
+            Line::from(Span::styled(
+                "Personal Activity Tracker",
+                Style::default().fg(theme::TEXT).add_modifier(Modifier::BOLD),
+            )),
+            Line::from(Span::styled(
+                now.format("%a %Y-%m-%d %H:%M").to_string(),
+                Style::default().fg(theme::TEXT),
+            )),
+            Line::from(Span::styled(
+                format!("{} {} logged today", app.today_count, plural),
+                Style::default().fg(theme::DIM),
+            )),
+        ]);
+        f.render_widget(info, cols[1]);
+    } else {
+        // Compact fallback for small terminals.
+        let line = Line::from(vec![
+            Span::styled(
+                "◉ PAT",
+                Style::default().fg(theme::ACCENT).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                "  Personal Activity Tracker",
+                Style::default().fg(theme::DIM),
+            ),
+            Span::styled(
+                format!("     {}   ", now.format("%a %Y-%m-%d %H:%M")),
+                Style::default().fg(theme::TEXT),
+            ),
+            Span::styled(
+                format!("·  {} {} today", app.today_count, plural),
+                Style::default().fg(theme::DIM),
+            ),
+        ]);
+        f.render_widget(Paragraph::new(line).block(block), area);
+    }
 }
 
 fn render_footer(f: &mut Frame, area: Rect, label: &str) {
@@ -599,9 +647,12 @@ fn render_footer(f: &mut Frame, area: Rect, label: &str) {
 
 fn render(f: &mut Frame, app: &App) {
     let area = f.area();
+    // Hero banner needs 8 rows (6 art + borders); small terminals keep the
+    // compact 3-row header. Threshold leaves >= 10 rows for the body + footer.
+    let header_h = if area.height >= 19 && area.width >= 46 { 8 } else { 3 };
     let chunks = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Length(3), Constraint::Min(0), Constraint::Length(1)])
+        .constraints([Constraint::Length(header_h), Constraint::Min(0), Constraint::Length(1)])
         .split(area);
     render_header(f, chunks[0], app);
     render_footer(f, chunks[2], screen_label(&app.screen));
@@ -1400,5 +1451,20 @@ mod tests {
         use ratatui::style::Color;
         assert_eq!(theme::category_color("work"), Color::Rgb(0xF7, 0x6E, 0x6E));
         assert_eq!(theme::PALETTE.len(), 8);
+    }
+
+    #[test]
+    fn banner_is_six_rows_of_uniform_width() {
+        let lines = pat_banner();
+        assert_eq!(lines.len(), 6);
+        let widths: Vec<usize> = lines
+            .iter()
+            .map(|l| l.spans.iter().map(|s| s.content.chars().count()).sum())
+            .collect();
+        assert!(
+            widths.windows(2).all(|w| w[0] == w[1]),
+            "banner rows must align: {widths:?}"
+        );
+        assert_eq!(widths[0], 27); // 8 + 1 + 8 + 1 + 9
     }
 }

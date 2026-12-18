@@ -905,7 +905,19 @@ impl SetupApp {
         }
         match k.code {
             KeyCode::Esc => self.escape(),
-            KeyCode::Enter => self.enter(),
+            KeyCode::Enter => {
+                let on_categories_list =
+                    matches!(self.screen, SetupScreen::Categories { mode: CatMode::None, .. });
+                let flow = self.enter();
+                if on_categories_list {
+                    // Enter on the categories list advances to the database folder page.
+                    self.screen = SetupScreen::DbFolder {
+                        mode: DbMode::None,
+                        error: None,
+                    };
+                }
+                flow
+            }
             KeyCode::Backspace => self.backspace(),
             KeyCode::Up => self.move_sel(-1),
             KeyCode::Down => self.move_sel(1),
@@ -919,13 +931,8 @@ impl SetupApp {
             SetupScreen::Categories { mode, error, .. } => {
                 *error = None;
                 match std::mem::replace(mode, CatMode::None) {
-                    CatMode::None => {
-                        self.screen = SetupScreen::DbFolder {
-                            mode: DbMode::None,
-                            error: None,
-                        };
-                        Flow::Continue
-                    }
+                    // Esc with no active input saves and exits (run_setup persists).
+                    CatMode::None => Flow::Quit,
                     other => {
                         *mode = CatMode::None;
                         let _ = other;
@@ -985,12 +992,7 @@ impl SetupApp {
                         Flow::Continue
                     }
                     CatMode::None => {
-                        // Enter on the list starts a rename of the selection
-                        if !self.cfg.categories.is_empty() {
-                            let idx = *selected;
-                            let text = self.cfg.categories[idx].clone();
-                            *mode = CatMode::Rename { idx, text };
-                        }
+                        // Enter on the list itself = "next" (navigation handled in key()).
                         Flow::Continue
                     }
                 }
@@ -1022,7 +1024,8 @@ impl SetupApp {
                         *mode = DbMode::MoveChoice;
                         Flow::Continue
                     }
-                    DbMode::None => Flow::Continue,
+                    // Enter (or Esc) with no active input saves and exits.
+                    DbMode::None => Flow::Quit,
                 }
             }
         }
@@ -1210,9 +1213,10 @@ fn render_setup(f: &mut Frame, app: &SetupApp) {
                 CatMode::None => {
                     v.push(hint_bar(&[
                         ("a", "add"),
-                        ("Enter / r", "rename"),
+                        ("r", "rename"),
                         ("d", "delete (y/n)"),
-                        ("Esc", "database folder"),
+                        ("Enter", "next"),
+                        ("Esc", "save & exit"),
                     ]));
                 }
                 CatMode::Add(_) => {
@@ -1297,7 +1301,7 @@ fn render_setup(f: &mut Frame, app: &SetupApp) {
                 DbMode::None => {
                     v.push(hint_bar(&[
                         ("c", "change folder"),
-                        ("Esc", "save & exit"),
+                        ("Enter / Esc", "save & exit"),
                     ]));
                 }
                 DbMode::Path(t) => {

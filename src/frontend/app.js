@@ -106,10 +106,14 @@ function renderTimeline() {
     const key = ymd(d);
     const acts = byDay[key] || [];
     const row = document.createElement("div");
-    row.className = "day-row" + (acts.length ? "" : " is-leave");
+    const isToday = key === ymd(new Date());
+    row.className = "day-row" + (acts.length ? "" : " is-leave") + (isToday ? " is-today" : "");
     const label = document.createElement("div");
     label.className = "day-label";
-    label.innerHTML = '<span class="day-dow">' + DOW[d.getDay()] + "</span>" + key;
+    label.innerHTML =
+      '<span class="day-dow">' + DOW[d.getDay()] + "</span>" +
+      '<span class="day-date">' + d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) + "</span>" +
+      (isToday ? '<span class="day-today-tag">Today</span>' : "");
     row.appendChild(label);
     const track = document.createElement("div");
     track.className = "day-track";
@@ -137,6 +141,14 @@ function renderTimeline() {
       block.addEventListener("click", () => openEditor(a));
       track.appendChild(block);
     }
+    if (isToday) {
+      // Current-time indicator on today's row
+      const now = new Date();
+      const line = document.createElement("div");
+      line.className = "now-line";
+      line.style.left = ((now.getHours() * 60 + now.getMinutes()) / 1440 * 100) + "%";
+      track.appendChild(line);
+    }
     if (!acts.length) {
       // spec §6.1: days with nothing logged are Leave days
       const leave = document.createElement("span");
@@ -149,7 +161,7 @@ function renderTimeline() {
   }
 }
 
-// ---- spec §6.2: breakdown (donut + legend) -----------------------------------------
+// ---- spec §6.2: breakdown (stacked bar + legend) ------------------------------------
 function renderBreakdown(stats) {
   const box = $("#breakdown");
   box.innerHTML = "";
@@ -158,22 +170,22 @@ function renderBreakdown(stats) {
     box.innerHTML = '<div class="empty">No completed activities in this range yet.</div>';
     return;
   }
-  const R = 42, C = 2 * Math.PI * R;
-  let off = 0, segs = "";
+  // One continuous stacked bar: each category is a proportional segment.
+  const bar = document.createElement("div");
+  bar.className = "stack-bar";
   for (const [cat, mins] of stats.by_category) {
-    const frac = mins / total;
-    segs += '<circle class="donut-seg" r="' + R + '" cx="60" cy="60" stroke="' + colorFor(cat) +
-      '" stroke-dasharray="' + (frac * C).toFixed(2) + " " + C.toFixed(2) +
-      '" stroke-dashoffset="' + (-off * C).toFixed(2) + '"/>';
-    off += frac;
+    const seg = document.createElement("div");
+    seg.className = "stack-seg";
+    seg.style.width = (mins / total * 100) + "%";
+    seg.style.background = colorFor(cat);
+    seg.title = cat + " — " + fmtDur(mins) + " (" + Math.round((mins / total) * 100) + "%)";
+    bar.appendChild(seg);
   }
-  const wrap = document.createElement("div");
-  wrap.className = "donut-wrap";
-  wrap.innerHTML =
-    '<svg viewBox="0 0 120 120" class="donut" role="img" aria-label="time by category">' +
-    '<g transform="rotate(-90 60 60)">' + segs + "</g>" +
-    '<text x="60" y="58" text-anchor="middle" class="donut-total">' + fmtDur(total) + "</text>" +
-    '<text x="60" y="72" text-anchor="middle" class="donut-cap">total</text></svg>';
+  box.appendChild(bar);
+  const totalLine = document.createElement("div");
+  totalLine.className = "stack-total";
+  totalLine.textContent = "Total tracked · " + fmtDur(total) + " across " + stats.by_category.length + " categories";
+  box.appendChild(totalLine);
   const legend = document.createElement("div");
   legend.className = "legend";
   for (const [cat, mins] of stats.by_category) {
@@ -181,10 +193,8 @@ function renderBreakdown(stats) {
     legend.innerHTML +=
       '<div class="legend-row"><span class="dot" style="background:' + colorFor(cat) + '"></span>' +
       '<span class="legend-name">' + escapeHtml(cat) + "</span>" +
-      '<span class="legend-bar"><span class="legend-fill" style="width:' + pct + "%;background:" + colorFor(cat) + '"></span></span>' +
       '<span class="legend-val">' + fmtDur(mins) + " · " + pct + "%</span></div>";
   }
-  box.appendChild(wrap);
   box.appendChild(legend);
 }
 
@@ -257,16 +267,22 @@ function renderSearch(results) {
     box.innerHTML = '<div class="empty">No matches — descriptions may still be embedding (worker runs every 30s).</div>';
     return;
   }
+  // Column header so every value has its own labeled column.
+  const head = document.createElement("div");
+  head.className = "search-head";
+  head.innerHTML = "<span>Score</span><span>Category</span><span>Description</span><span>When</span><span>With</span>";
+  box.appendChild(head);
   for (const r of results) {
     const a = r.activity;
     const row = document.createElement("div");
     row.className = "search-row";
     row.innerHTML =
       '<span class="score-pill ' + scoreClass(r.score) + '">' + r.score.toFixed(2) + "</span>" +
-      '<span class="search-main"><span class="search-title"><span class="dot" style="background:' + colorFor(a.category) + '"></span>' +
-      escapeHtml(a.category) + " · " + escapeHtml(a.description || "(no description)") + "</span>" +
-      '<span class="search-meta">' + new Date(a.start_time).toLocaleString() +
-      (a.participants.length ? " · with " + escapeHtml(a.participants.join(", ")) : "") + "</span></span>";
+      '<span class="cell-cat"><span class="dot" style="background:' + colorFor(a.category) + '"></span>' + escapeHtml(a.category) + "</span>" +
+      '<span class="cell-desc">' + escapeHtml(a.description || "(no description)") + "</span>" +
+      '<span class="cell-when">' + new Date(a.start_time).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) + "</span>" +
+      '<span class="cell-with">' + (a.participants.length ? escapeHtml(a.participants.join(", ")) : "—") + "</span>";
+    row.title = "Click to edit this activity";
     row.addEventListener("click", () => openEditor(a));
     box.appendChild(row);
   }

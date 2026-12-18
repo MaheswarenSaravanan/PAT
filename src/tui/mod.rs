@@ -13,16 +13,154 @@ use crossterm::{
 };
 use ratatui::{
     backend::CrosstermBackend,
-    layout::{Constraint, Direction, Layout},
-    style::{Color, Modifier, Style},
+    layout::{Constraint, Direction, Layout, Rect},
+    style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Paragraph},
+    widgets::{Block, Borders, BorderType, Paragraph},
     Frame, Terminal,
 };
 
 use crate::config::{self, Config, Paths};
 use crate::db::{self, activities::Activity};
 use crate::fuzzy;
+
+/// Visual theme — palette + hash mirrored from the web dashboard
+/// (src/frontend/app.js) so a category looks identical in both UIs.
+mod theme {
+    use ratatui::style::Color;
+
+    pub const PALETTE: [(u8, u8, u8); 8] = [
+        (0x4F, 0x8E, 0xF7), // blue
+        (0xF7, 0x6E, 0x6E), // red
+        (0x5B, 0xC9, 0x8C), // green
+        (0xE8, 0xB8, 0x4D), // amber
+        (0xB0, 0x7C, 0xE8), // purple
+        (0x4D, 0xC3, 0xE8), // cyan
+        (0xE8, 0x7C, 0xB0), // pink
+        (0x8C, 0xE8, 0x4D), // lime
+    ];
+    pub const ACCENT: Color = Color::Rgb(0x4F, 0x8E, 0xF7);
+    pub const DANGER: Color = Color::Rgb(0xF7, 0x6E, 0x6E);
+    pub const SUCCESS: Color = Color::Rgb(0x5B, 0xC9, 0x8C);
+    pub const WARN: Color = Color::Rgb(0xE8, 0xB8, 0x4D);
+    pub const DIM: Color = Color::Rgb(0x6B, 0x76, 0x88);
+    pub const FAINT: Color = Color::Rgb(0x45, 0x50, 0x63);
+    pub const BORDER: Color = Color::Rgb(0x2A, 0x34, 0x46);
+    pub const SEL_BG: Color = Color::Rgb(0x1D, 0x27, 0x38);
+    pub const TEXT: Color = Color::Rgb(0xE8, 0xED, 0xF5);
+
+    /// Same hash as the dashboard: categories map to identical colors everywhere.
+    pub fn category_color(cat: &str) -> Color {
+        let mut h: u32 = 0;
+        for c in cat.chars() {
+            h = h.wrapping_mul(31).wrapping_add(c as u32);
+        }
+        let (r, g, b) = PALETTE[(h % PALETTE.len() as u32) as usize];
+        Color::Rgb(r, g, b)
+    }
+}
+
+/// Keybinding hint bar: key in accent bold, description dim, "·" separators.
+fn hint_bar(items: &[(&str, &str)]) -> Line<'static> {
+    let mut spans = Vec::new();
+    for (i, (key, desc)) in items.iter().enumerate() {
+        if i > 0 {
+            spans.push(Span::styled("  ·  ", Style::default().fg(theme::FAINT)));
+        }
+        spans.push(Span::styled(
+            (*key).to_string(),
+            Style::default().fg(theme::ACCENT).add_modifier(Modifier::BOLD),
+        ));
+        spans.push(Span::raw(" "));
+        spans.push(Span::styled((*desc).to_string(), Style::default().fg(theme::DIM)));
+    }
+    Line::from(spans)
+}
+
+/// Step indicator for the 3-step main flow.
+fn step_bar(current: usize) -> Line<'static> {
+    let names = ["Category", "Participants", "Description"];
+    let mut spans = vec![Span::styled(
+        format!("Step {}/3   ", current + 1),
+        Style::default().fg(theme::DIM),
+    )];
+    for (i, name) in names.iter().enumerate() {
+        if i > 0 {
+            spans.push(Span::styled("   ", Style::default()));
+            spans.push(Span::styled("→", Style::default().fg(theme::FAINT)));
+            spans.push(Span::styled("   ", Style::default()));
+        }
+        if i < current {
+            spans.push(Span::styled(
+                format!("✓ {name}"),
+                Style::default().fg(theme::SUCCESS),
+            ));
+        } else if i == current {
+            spans.push(Span::styled(
+                format!("❯ {name}"),
+                Style::default()
+                    .fg(theme::ACCENT)
+                    .add_modifier(Modifier::BOLD),
+            ));
+        } else {
+            spans.push(Span::styled(
+                format!("· {name}"),
+                Style::default().fg(theme::DIM),
+            ));
+        }
+    }
+    Line::from(spans)
+}
+
+/// Text input line with prompt + block cursor.
+fn input_line(text: &str) -> Line<'static> {
+    Line::from(vec![
+        Span::styled(
+            "> ",
+            Style::default().fg(theme::ACCENT).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(text.to_string(), Style::default().fg(theme::TEXT)),
+        Span::styled("▏", Style::default().fg(theme::ACCENT)),
+    ])
+}
+
+fn error_line(msg: &str) -> Line<'static> {
+    Line::from(vec![
+        Span::styled("✗ ", Style::default().fg(theme::DANGER)),
+        Span::styled(msg.to_string(), Style::default().fg(theme::DANGER)),
+    ])
+}
+
+fn section_title(icon: &str, title: &str, icon_color: ratatui::style::Color, sub: Option<&str>) -> Line<'static> {
+    let mut spans = vec![
+        Span::styled(
+            format!("{icon} "),
+            Style::default().fg(icon_color).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            title.to_string(),
+            Style::default().fg(theme::TEXT).add_modifier(Modifier::BOLD),
+        ),
+    ];
+    if let Some(s) = sub {
+        spans.push(Span::styled(
+            format!("   {s}"),
+            Style::default().fg(theme::DIM),
+        ));
+    }
+    Line::from(spans)
+}
+
+fn body_block(title: &str) -> Block<'_> {
+    Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(theme::BORDER))
+        .title(Span::styled(
+            format!(" {title} "),
+            Style::default().fg(theme::DIM),
+        ))
+}
 
 /// Outcome of processing one keypress.
 enum Flow {
@@ -392,34 +530,82 @@ impl App {
         }
         Flow::Continue
     }
+}
 
+fn screen_label(screen: &Screen) -> &'static str {
+    match screen {
+        Screen::Recovery { .. } => "recovery · previous session",
+        Screen::Backfill { .. } => "backfill · previous note",
+        Screen::Main {
+            step: MainStep::Category { .. },
+        } => "new activity · category",
+        Screen::Main {
+            step: MainStep::Participants { .. },
+        } => "new activity · participants",
+        Screen::Main {
+            step: MainStep::Description { .. },
+        } => "new activity · description",
+    }
+}
 
+fn render_header(f: &mut Frame, area: Rect, app: &App) {
+    let now = Local::now();
+    let plural = if app.today_count == 1 {
+        "activity"
+    } else {
+        "activities"
+    };
+    let line = Line::from(vec![
+        Span::styled(
+            "◉ PAT",
+            Style::default().fg(theme::ACCENT).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            "  Personal Activity Tracker",
+            Style::default().fg(theme::DIM),
+        ),
+        Span::styled(
+            format!("     {}   ", now.format("%a %Y-%m-%d %H:%M")),
+            Style::default().fg(theme::TEXT),
+        ),
+        Span::styled(
+            format!("·  {} {} today", app.today_count, plural),
+            Style::default().fg(theme::DIM),
+        ),
+    ]);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(theme::BORDER));
+    f.render_widget(Paragraph::new(line).block(block), area);
+}
+
+fn render_footer(f: &mut Frame, area: Rect, label: &str) {
+    let line = Line::from(vec![
+        Span::styled(
+            format!(" {label}"),
+            Style::default().fg(theme::DIM),
+        ),
+        Span::raw("        "),
+        Span::styled(
+            "Ctrl-C",
+            Style::default().fg(theme::ACCENT).add_modifier(Modifier::BOLD),
+        ),
+        Span::raw(" "),
+        Span::styled("quit anywhere", Style::default().fg(theme::DIM)),
+    ]);
+    f.render_widget(Paragraph::new(line), area);
 }
 
 fn render(f: &mut Frame, app: &App) {
     let area = f.area();
     let chunks = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Length(3), Constraint::Min(0)])
+        .constraints([Constraint::Length(3), Constraint::Min(0), Constraint::Length(1)])
         .split(area);
-    let now = Local::now();
-    let plural = if app.today_count == 1 { "activity" } else { "activities" };
-    let header = Paragraph::new(Line::from(vec![
-        Span::styled(
-            " PAT ",
-            Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
-        ),
-        Span::raw(format!(
-            "{}  ·  {} {} logged today",
-            now.format("%Y-%m-%d %H:%M"),
-            app.today_count,
-            plural
-        )),
-    ]))
-    .block(Block::default().borders(Borders::ALL));
-    f.render_widget(header, chunks[0]);
+    render_header(f, chunks[0], app);
+    render_footer(f, chunks[2], screen_label(&app.screen));
 
-    let hint = Style::default().fg(Color::DarkGray);
     let lines: Vec<Line> = match &app.screen {
         Screen::Recovery {
             activity,
@@ -427,55 +613,104 @@ fn render(f: &mut Frame, app: &App) {
             error,
         } => {
             let mut v = vec![
-                Line::from(format!(
-                    "Your previous session ('{}' started at {} on {}) was not ended.",
-                    activity.category,
-                    activity.start_time.format("%H:%M"),
-                    activity.start_time.format("%Y-%m-%d"),
-                )),
-                Line::from("Enter end time (HH:MM):"),
+                section_title("⚠", "Unfinished session", theme::WARN, None),
                 Line::from(""),
-                Line::from(format!("> {input}")),
+                Line::from(vec![
+                    Span::styled(
+                        format!("● {}  ", activity.category),
+                        Style::default().fg(theme::category_color(&activity.category)),
+                    ),
+                    Span::styled(
+                        format!(
+                            "started {} · {}",
+                            activity.start_time.format("%H:%M"),
+                            activity.start_time.format("%Y-%m-%d")
+                        ),
+                        Style::default().fg(theme::TEXT),
+                    ),
+                ]),
+                Line::from(""),
+                Line::styled(
+                    "Your previous session was not ended. Enter its end time:",
+                    Style::default().fg(theme::DIM),
+                ),
+                Line::from(""),
+                input_line(input),
             ];
             if let Some(e) = error {
-                v.push(Line::styled(e.clone(), Style::default().fg(Color::Red)));
+                v.push(error_line(e));
             }
             v.push(Line::from(""));
-            v.push(Line::styled(
-                "Enter: set end time · Esc: leave open and continue",
-                hint,
-            ));
+            v.push(hint_bar(&[
+                ("Enter", "set end time"),
+                ("Esc", "leave open & continue"),
+            ]));
             v
         }
         Screen::Backfill { activity, input } => vec![
-            Line::from(format!(
-                "Add a note for your previous '{}' (Enter to skip):",
-                activity.category
-            )),
+            section_title("✎", "Add a note", theme::ACCENT, None),
             Line::from(""),
-            Line::from(format!("> {input}")),
+            Line::from(vec![
+                Span::styled(
+                    format!("● {}  ", activity.category),
+                    Style::default().fg(theme::category_color(&activity.category)),
+                ),
+                Span::styled("has no description yet", Style::default().fg(theme::DIM)),
+            ]),
             Line::from(""),
-            Line::styled("Enter: save (empty = skip) · Esc: skip", hint),
+            input_line(input),
+            Line::from(""),
+            hint_bar(&[("Enter", "save (empty skips)"), ("Esc", "skip")]),
         ],
         Screen::Main { step } => match step {
             MainStep::Category { selected } => {
-                let mut v = Vec::new();
+                let mut v = vec![step_bar(0), Line::from("")];
                 for (i, cat) in app.cfg.selectable_categories().iter().enumerate() {
-                    let cursor = if i == *selected { "❯ " } else { "  " };
+                    let is_sel = i == *selected;
+                    let mut spans = vec![Span::styled(
+                        if is_sel { "❯ " } else { "  " },
+                        Style::default().fg(if is_sel {
+                            theme::ACCENT
+                        } else {
+                            theme::BORDER
+                        }),
+                    )];
                     if cat == "end" {
-                        v.push(Line::from(Span::styled(
-                            format!("{cursor}{cat}"),
-                            Style::default().fg(Color::Red),
-                        )));
+                        spans.push(Span::styled(
+                            "■ ",
+                            Style::default().fg(theme::DANGER),
+                        ));
+                        spans.push(Span::styled(
+                            "end",
+                            Style::default().fg(theme::DANGER).add_modifier(Modifier::BOLD),
+                        ));
+                        spans.push(Span::styled(
+                            "    close today's session",
+                            Style::default().fg(theme::DIM),
+                        ));
                     } else {
-                        v.push(Line::from(format!("{cursor}{cat}")));
+                        spans.push(Span::styled(
+                            "● ",
+                            Style::default().fg(theme::category_color(cat)),
+                        ));
+                        let mut name_style = Style::default().fg(theme::TEXT);
+                        if is_sel {
+                            name_style = name_style.add_modifier(Modifier::BOLD);
+                        }
+                        spans.push(Span::styled(cat.clone(), name_style));
                     }
+                    let mut line = Line::from(spans);
+                    if is_sel {
+                        line = line.style(Style::default().bg(theme::SEL_BG));
+                    }
+                    v.push(line);
                 }
                 v.push(Line::from(""));
-                v.push(Line::styled(
-                    "↑/↓ or j/k: move · Enter: select · Esc: quit",
-                    hint,
-                ));
+                v.push(hint_bar(&[
+                    ("↑/↓ or j/k", "move"),
+                    ("Enter", "select"),
+                    ("Esc", "quit"),
+                ]));
                 v
             }
             MainStep::Participants {
@@ -484,38 +719,112 @@ fn render(f: &mut Frame, app: &App) {
                 sel,
             } => {
                 let mut v = vec![
-                    Line::from("Participants (optional — fuzzy autocomplete from history):"),
+                    step_bar(1),
                     Line::from(""),
-                    Line::from(format!("> {input}")),
+                    Line::from(vec![
+                        Span::styled("Logging: ", Style::default().fg(theme::DIM)),
+                        Span::styled(
+                            format!("● {}", app.category),
+                            Style::default().fg(theme::category_color(&app.category)),
+                        ),
+                    ]),
+                    Line::from(""),
+                    Line::from(vec![
+                        Span::styled(
+                            "Participants",
+                            Style::default().fg(theme::TEXT).add_modifier(Modifier::BOLD),
+                        ),
+                        Span::styled(
+                            "  (optional — fuzzy autocomplete from history)",
+                            Style::default().fg(theme::DIM),
+                        ),
+                    ]),
+                    Line::from(""),
+                    input_line(input),
                 ];
                 if !suggestions.is_empty() {
                     v.push(Line::from(""));
                     for (i, s) in suggestions.iter().enumerate() {
-                        let marker = if *sel == i as isize { "❯ " } else { "  " };
-                        v.push(Line::from(format!("{marker}{s}")));
+                        let is_sel = *sel == i as isize;
+                        let mut spans = vec![Span::styled(
+                            if is_sel { "❯ " } else { "  " },
+                            Style::default().fg(if is_sel {
+                                theme::ACCENT
+                            } else {
+                                theme::BORDER
+                            }),
+                        )];
+                        if is_sel {
+                            spans.push(Span::styled(
+                                "● ",
+                                Style::default().fg(theme::category_color(s)),
+                            ));
+                            spans.push(Span::styled(
+                                s.clone(),
+                                Style::default().fg(theme::TEXT).add_modifier(Modifier::BOLD),
+                            ));
+                        } else {
+                            spans.push(Span::styled("● ", Style::default().fg(theme::DIM)));
+                            spans.push(Span::styled(
+                                s.clone(),
+                                Style::default().fg(theme::TEXT),
+                            ));
+                        }
+                        let mut line = Line::from(spans);
+                        if is_sel {
+                            line = line.style(Style::default().bg(theme::SEL_BG));
+                        }
+                        v.push(line);
                     }
                 }
                 v.push(Line::from(""));
-                v.push(Line::styled(
-                    "type to filter · ↑/↓: suggestions · Tab: accept · Enter: confirm · Esc: back",
-                    hint,
-                ));
+                v.push(hint_bar(&[
+                    ("type", "filter"),
+                    ("↑/↓", "suggestions"),
+                    ("Tab", "accept"),
+                    ("Enter", "confirm"),
+                    ("Esc", "back"),
+                ]));
                 v
             }
-            MainStep::Description { input } => vec![
-                Line::from("Description (optional):"),
-                Line::from(""),
-                Line::from(format!("> {input}")),
-                Line::from(""),
-                Line::styled("Enter: save · Esc: back", hint),
-            ],
+            MainStep::Description { input } => {
+                let mut head = vec![
+                    step_bar(2),
+                    Line::from(""),
+                    Line::from(vec![
+                        Span::styled("Logging: ", Style::default().fg(theme::DIM)),
+                        Span::styled(
+                            format!("● {}", app.category),
+                            Style::default().fg(theme::category_color(&app.category)),
+                        ),
+                    ]),
+                ];
+                if !app.participants.is_empty() {
+                    head.push(Line::from(vec![
+                        Span::styled("With: ", Style::default().fg(theme::DIM)),
+                        Span::styled(
+                            app.participants.clone(),
+                            Style::default().fg(theme::TEXT),
+                        ),
+                    ]));
+                }
+                head.push(Line::from(""));
+                head.push(Line::from(vec![
+                    Span::styled(
+                        "Description",
+                        Style::default().fg(theme::TEXT).add_modifier(Modifier::BOLD),
+                    ),
+                    Span::styled("  (optional)", Style::default().fg(theme::DIM)),
+                ]));
+                head.push(Line::from(""));
+                head.push(input_line(input));
+                head.push(Line::from(""));
+                head.push(hint_bar(&[("Enter", "save"), ("Esc", "back")]));
+                head
+            }
         },
     };
-    let body = Paragraph::new(lines).block(
-        Block::default()
-            .borders(Borders::ALL)
-            .title(" pat "),
-    );
+    let body = Paragraph::new(lines).block(body_block(" pat "));
     f.render_widget(body, chunks[1]);
 }
 
@@ -840,77 +1149,190 @@ fn render_setup(f: &mut Frame, app: &SetupApp) {
     let area = f.area();
     let chunks = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Length(3), Constraint::Min(0)])
+        .constraints([Constraint::Length(3), Constraint::Min(0), Constraint::Length(1)])
         .split(area);
-    let header = Paragraph::new(Line::from(vec![
-        Span::styled(
-            " PAT SETUP ",
-            Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
-        ),
-        Span::raw("categories & database folder"),
-    ]))
-    .block(Block::default().borders(Borders::ALL));
-    f.render_widget(header, chunks[0]);
 
-    let hint = Style::default().fg(Color::DarkGray);
-    let err_style = Style::default().fg(Color::Red);
-    let mut lines: Vec<Line> = Vec::new();
-    match &app.screen {
+    // Header
+    let header_line = Line::from(vec![
+        Span::styled(
+            "◉ PAT SETUP",
+            Style::default().fg(theme::ACCENT).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            "  categories & database folder",
+            Style::default().fg(theme::DIM),
+        ),
+    ]);
+    let header_block = Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(theme::BORDER));
+    f.render_widget(Paragraph::new(header_line).block(header_block), chunks[0]);
+
+    let (label, lines) = match &app.screen {
         SetupScreen::Categories { selected, mode, error } => {
-            lines.push(Line::styled("Categories (start/end are system-reserved)", Style::default().add_modifier(Modifier::BOLD)));
-            lines.push(Line::from(""));
+            let mut v = vec![
+                section_title(
+                    "≡",
+                    "Categories",
+                    theme::ACCENT,
+                    Some("start / end are system-reserved"),
+                ),
+                Line::from(""),
+            ];
             for (i, cat) in app.cfg.categories.iter().enumerate() {
-                let cursor = if i == *selected { "❯ " } else { "  " };
-                lines.push(Line::from(format!("{cursor}{cat}")));
+                let is_sel = i == *selected;
+                let mut spans = vec![Span::styled(
+                    if is_sel { "❯ " } else { "  " },
+                    Style::default().fg(if is_sel {
+                        theme::ACCENT
+                    } else {
+                        theme::BORDER
+                    }),
+                )];
+                spans.push(Span::styled(
+                    "● ",
+                    Style::default().fg(theme::category_color(cat)),
+                ));
+                let mut name_style = Style::default().fg(theme::TEXT);
+                if is_sel {
+                    name_style = name_style.add_modifier(Modifier::BOLD);
+                }
+                spans.push(Span::styled(cat.clone(), name_style));
+                let mut line = Line::from(spans);
+                if is_sel {
+                    line = line.style(Style::default().bg(theme::SEL_BG));
+                }
+                v.push(line);
             }
-            lines.push(Line::from(""));
+            v.push(Line::from(""));
             match mode {
                 CatMode::None => {
-                    lines.push(Line::styled(
-                        "a: add · Enter/r: rename · d: delete (y/n) · Esc: database folder",
-                        hint,
-                    ));
+                    v.push(hint_bar(&[
+                        ("a", "add"),
+                        ("Enter / r", "rename"),
+                        ("d", "delete (y/n)"),
+                        ("Esc", "database folder"),
+                    ]));
                 }
-                CatMode::Add(t) => lines.push(Line::from(format!("New category: > {t}"))),
+                CatMode::Add(_) => {
+                    if let CatMode::Add(t) = mode {
+                        v.push(Line::from(vec![
+                            Span::styled(
+                                "New category   ",
+                                Style::default().fg(theme::DIM),
+                            ),
+                            Span::styled(
+                                format!("● {t}"),
+                                Style::default().fg(theme::category_color(t)),
+                            ),
+                            Span::styled("▏", Style::default().fg(theme::ACCENT)),
+                        ]));
+                        v.push(hint_bar(&[("Enter", "save"), ("Esc", "cancel")]));
+                    }
+                }
                 CatMode::Rename { idx, text } => {
-                    lines.push(Line::from(format!(
-                        "Rename '{}' to: > {text}",
-                        app.cfg.categories.get(*idx).map(|s| s.as_str()).unwrap_or("?")
-                    )));
+                    let old = app
+                        .cfg
+                        .categories
+                        .get(*idx)
+                        .map(|s| s.as_str())
+                        .unwrap_or("?");
+                    v.push(Line::from(vec![
+                        Span::styled(
+                            format!("Rename '{old}' to   "),
+                            Style::default().fg(theme::DIM),
+                        ),
+                        Span::styled(text.clone(), Style::default().fg(theme::TEXT)),
+                        Span::styled("▏", Style::default().fg(theme::ACCENT)),
+                    ]));
+                    v.push(hint_bar(&[("Enter", "save"), ("Esc", "cancel")]));
                 }
                 CatMode::ConfirmDelete { idx } => {
-                    let name = app.cfg.categories.get(*idx).map(|s| s.as_str()).unwrap_or("?");
-                    lines.push(Line::from(format!("Delete '{name}'? (y/n)")));
+                    let name = app
+                        .cfg
+                        .categories
+                        .get(*idx)
+                        .map(|s| s.as_str())
+                        .unwrap_or("?");
+                    v.push(Line::from(vec![
+                        Span::styled("Delete '", Style::default().fg(theme::DANGER)),
+                        Span::styled(
+                            name.to_string(),
+                            Style::default().fg(theme::DANGER).add_modifier(Modifier::BOLD),
+                        ),
+                        Span::styled("'?   ", Style::default().fg(theme::DANGER)),
+                        Span::styled(
+                            "y",
+                            Style::default().fg(theme::SUCCESS).add_modifier(Modifier::BOLD),
+                        ),
+                        Span::styled(" confirm   ", Style::default().fg(theme::DIM)),
+                        Span::styled(
+                            "n",
+                            Style::default().fg(theme::ACCENT).add_modifier(Modifier::BOLD),
+                        ),
+                        Span::styled(" cancel", Style::default().fg(theme::DIM)),
+                    ]));
                 }
             }
             if let Some(e) = error {
-                lines.push(Line::styled(e.clone(), err_style));
+                v.push(error_line(e));
             }
+            ("categories", v)
         }
         SetupScreen::DbFolder { mode, error } => {
-            lines.push(Line::styled("Database folder", Style::default().add_modifier(Modifier::BOLD)));
-            lines.push(Line::from(""));
-            lines.push(Line::from(format!(
-                "pat.db: {}",
-                app.cfg.db_path(&app.paths).display()
-            )));
-            lines.push(Line::from(""));
+            let mut v = vec![
+                section_title("▸", "Database folder", theme::ACCENT, None),
+                Line::from(""),
+                Line::from(vec![
+                    Span::styled("pat.db   ", Style::default().fg(theme::DIM)),
+                    Span::styled(
+                        app.cfg.db_path(&app.paths).display().to_string(),
+                        Style::default().fg(theme::TEXT),
+                    ),
+                ]),
+                Line::from(""),
+            ];
             match mode {
-                DbMode::None => lines.push(Line::styled("c: change folder · Esc: save & exit", hint)),
-                DbMode::Path(t) => lines.push(Line::from(format!("New folder path: > {t}"))),
+                DbMode::None => {
+                    v.push(hint_bar(&[
+                        ("c", "change folder"),
+                        ("Esc", "save & exit"),
+                    ]));
+                }
+                DbMode::Path(t) => {
+                    v.push(Line::from(vec![
+                        Span::styled(
+                            "New folder path   ",
+                            Style::default().fg(theme::DIM),
+                        ),
+                        Span::styled(t.clone(), Style::default().fg(theme::TEXT)),
+                        Span::styled("▏", Style::default().fg(theme::ACCENT)),
+                    ]));
+                    v.push(hint_bar(&[("Enter", "continue"), ("Esc", "cancel")]));
+                }
                 DbMode::MoveChoice => {
-                    lines.push(Line::from("Database exists at the old location."));
-                    lines.push(Line::from("m: move it   ·   f: start fresh   ·   Esc: cancel"));
+                    v.push(Line::styled(
+                        "A database already exists at the old location.",
+                        Style::default().fg(theme::WARN),
+                    ));
+                    v.push(Line::from(""));
+                    v.push(hint_bar(&[
+                        ("m", "move it to the new folder"),
+                        ("f", "start fresh (old file stays)"),
+                        ("Esc", "cancel"),
+                    ]));
                 }
             }
             if let Some(e) = error {
-                lines.push(Line::styled(e.clone(), err_style));
+                v.push(error_line(e));
             }
+            ("database folder", v)
         }
-    }
-    let body = Paragraph::new(lines)
-        .block(Block::default().borders(Borders::ALL).title(" setup "));
+    };
+    let body = Paragraph::new(lines).block(body_block(" setup "));
     f.render_widget(body, chunks[1]);
+    render_footer(f, chunks[2], &format!("setup · {label}"));
 }
 
 /// spec §2/§3.C: `pat setup` — manage categories and the database folder.
@@ -964,5 +1386,15 @@ mod tests {
         let d = NaiveDate::from_ymd_opt(2026, 12, 17).unwrap();
         let end = build_local(d, 18, 45).unwrap();
         assert_eq!(end.format("%Y-%m-%d %H:%M").to_string(), "2026-12-17 18:45");
+    }
+
+    #[test]
+    fn theme_palette_matches_dashboard() {
+        // The TUI and dashboard must agree on category colors (same palette +
+        // hash algorithm as colorFor() in src/frontend/app.js). Anchor value:
+        // hash("work") % 8 == 1 -> second palette entry.
+        use ratatui::style::Color;
+        assert_eq!(theme::category_color("work"), Color::Rgb(0xF7, 0x6E, 0x6E));
+        assert_eq!(theme::PALETTE.len(), 8);
     }
 }

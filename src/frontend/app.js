@@ -1,26 +1,38 @@
 "use strict";
 // PAT dashboard — spec §6. Vanilla JS, no build step, served from the binary.
+// Color palette + hash mirror the TUI theme (src/tui/mod.rs `mod theme`).
 const $ = (s) => document.querySelector(s);
 
 const PALETTE = ["#4f8ef7", "#f76e6e", "#5bc98c", "#e8b84d", "#b07ce8", "#4dc3e8", "#e87cb0", "#8ce84d"];
+const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-const state = { from: "", to: "", participant: "", activities: [], categories: [], editing: null };
+const state = {
+  from: "", to: "", participant: "",
+  activities: [], categories: [], stats: null, editing: null,
+};
 
+// ---- helpers ---------------------------------------------------------------
 function pad(n) { return String(n).padStart(2, "0"); }
 function ymd(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
 function daysAgo(n) { const d = new Date(); d.setDate(d.getDate() - n); return d; }
+function formatRange() {
+  const f = new Date(state.from + "T00:00:00"), t = new Date(state.to + "T00:00:00");
+  const opt = { month: "short", day: "numeric" };
+  return f.toLocaleDateString(undefined, opt) + " – " + t.toLocaleDateString(undefined, { ...opt, year: "numeric" });
+}
 function setRange(fromD, toD) {
   state.from = ymd(fromD); state.to = ymd(toD);
   $("#from").value = state.from; $("#to").value = state.to;
+  $("#range-note").textContent = formatRange();
 }
-
-function colorFor(cat) {
+function colorFor(name) {
   let h = 0;
-  for (const c of cat) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return PALETTE[h % PALETTE.length];
 }
 function minutesOf(iso) { const d = new Date(iso); return d.getHours() * 60 + d.getMinutes(); }
 function fmtDur(mins) {
+  mins = Math.round(mins);
   const h = Math.floor(mins / 60), m = mins % 60;
   if (h && m) return h + "h " + m + "m";
   if (h) return h + "h";
@@ -30,6 +42,7 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
+// ---- data --------------------------------------------------------------------
 async function loadAll() {
   const q = "from=" + state.from + "&to=" + state.to;
   const [acts, stats, collab, cats] = await Promise.all([
@@ -40,12 +53,46 @@ async function loadAll() {
   ]);
   state.activities = acts;
   state.categories = cats;
+  state.stats = stats;
+  renderStats();
   renderTimeline();
   renderBreakdown(stats);
   renderCollab(collab);
 }
 
-// ---- spec §6.1: daily timeline -------------------------------------------
+// ---- summary stat cards --------------------------------------------------------
+function renderStats() {
+  const box = $("#stats-cards");
+  const stats = state.stats || { total_minutes: 0, by_category: [] };
+  const days = new Set(state.activities.map((a) => ymd(new Date(a.start_time)))).size;
+  const dayCount = Math.max(1, Math.round((new Date(state.to) - new Date(state.from)) / 86400000) + 1);
+  const cards = [
+    { value: fmtDur(stats.total_minutes), label: "total time", accent: "#4f8ef7" },
+    { value: days + " / " + dayCount, label: "active days", accent: "#5bc98c" },
+    { value: state.activities.length, label: "activities", accent: "#b07ce8" },
+    { value: stats.by_category.length, label: "categories", accent: "#e8b84d" },
+  ];
+  box.innerHTML = cards.map((c) =>
+    '<div class="stat-card" style="--card-accent:' + c.accent + '">' +
+    '<div class="stat-value">' + escapeHtml(String(c.value)) + "</div>" +
+    '<div class="stat-label">' + c.label + "</div></div>"
+  ).join("");
+}
+
+// ---- hour axis ------------------------------------------------------------------
+function renderAxis() {
+  const axis = $("#axis");
+  axis.innerHTML = '<div class="axis-spacer"></div><div class="axis-ticks"></div>';
+  const ticks = axis.querySelector(".axis-ticks");
+  for (let h = 0; h <= 24; h += 3) {
+    const t = document.createElement("span");
+    t.style.left = (h / 24 * 100) + "%";
+    t.textContent = h === 24 ? "24" : pad(h);
+    ticks.appendChild(t);
+  }
+}
+
+// ---- spec §6.1: daily timeline ---------------------------------------------------
 function renderTimeline() {
   const box = $("#timeline");
   box.innerHTML = "";
@@ -59,10 +106,10 @@ function renderTimeline() {
     const key = ymd(d);
     const acts = byDay[key] || [];
     const row = document.createElement("div");
-    row.className = "day-row";
+    row.className = "day-row" + (acts.length ? "" : " is-leave");
     const label = document.createElement("div");
     label.className = "day-label";
-    label.textContent = key;
+    label.innerHTML = '<span class="day-dow">' + DOW[d.getDay()] + "</span>" + key;
     row.appendChild(label);
     const track = document.createElement("div");
     track.className = "day-track";
@@ -72,12 +119,17 @@ function renderTimeline() {
       const startM = minutesOf(a.start_time);
       const endM = a.end_time ? minutesOf(a.end_time) : 1440; // open activity clamps to end of day
       block.style.left = (startM / 1440 * 100) + "%";
-      block.style.width = Math.max((endM - startM) / 1440 * 100, 0.7) + "%";
+      block.style.width = Math.max((endM - startM) / 1440 * 100, 0.8) + "%";
       block.style.background = colorFor(a.category);
       if (!a.end_time) block.classList.add("active");
+      const lab = document.createElement("span");
+      lab.className = "block-label";
+      lab.textContent = a.category;
+      block.appendChild(lab);
       block.title = a.category +
         (a.participants.length ? " · " + a.participants.join(", ") : "") +
-        (a.description ? " — " + a.description : "");
+        (a.description ? " — " + a.description : "") +
+        (a.end_time ? "" : " (active)");
       if (state.participant) {
         if (a.participants.includes(state.participant)) block.classList.add("highlight");
         else block.classList.add("dimmed");
@@ -97,63 +149,94 @@ function renderTimeline() {
   }
 }
 
-// ---- spec §6.2: breakdown --------------------------------------------------
+// ---- spec §6.2: breakdown (donut + legend) -----------------------------------------
 function renderBreakdown(stats) {
   const box = $("#breakdown");
   box.innerHTML = "";
-  const total = document.createElement("div");
-  total.className = "total";
-  total.textContent = "Total: " + fmtDur(stats.total_minutes);
-  box.appendChild(total);
-  if (!stats.by_category.length) {
-    box.appendChild(Object.assign(document.createElement("div"), { className: "empty", textContent: "No completed activities in range" }));
+  const total = stats.total_minutes;
+  if (!total || !stats.by_category.length) {
+    box.innerHTML = '<div class="empty">No completed activities in this range yet.</div>';
     return;
   }
-  const max = Math.max(1, ...stats.by_category.map((c) => c[1]));
+  const R = 42, C = 2 * Math.PI * R;
+  let off = 0, segs = "";
   for (const [cat, mins] of stats.by_category) {
-    const row = document.createElement("div");
-    row.className = "bar-row";
-    const lab = document.createElement("span");
-    lab.className = "bar-label";
-    lab.textContent = cat;
-    const bar = document.createElement("div");
-    bar.className = "bar";
-    const fill = document.createElement("div");
-    fill.className = "bar-fill";
-    fill.style.width = (mins / max * 100) + "%";
-    fill.style.background = colorFor(cat);
-    bar.appendChild(fill);
-    const val = document.createElement("span");
-    val.className = "bar-val";
-    val.textContent = fmtDur(mins);
-    row.appendChild(lab); row.appendChild(bar); row.appendChild(val);
-    box.appendChild(row);
+    const frac = mins / total;
+    segs += '<circle class="donut-seg" r="' + R + '" cx="60" cy="60" stroke="' + colorFor(cat) +
+      '" stroke-dasharray="' + (frac * C).toFixed(2) + " " + C.toFixed(2) +
+      '" stroke-dashoffset="' + (-off * C).toFixed(2) + '"/>';
+    off += frac;
   }
+  const wrap = document.createElement("div");
+  wrap.className = "donut-wrap";
+  wrap.innerHTML =
+    '<svg viewBox="0 0 120 120" class="donut" role="img" aria-label="time by category">' +
+    '<g transform="rotate(-90 60 60)">' + segs + "</g>" +
+    '<text x="60" y="58" text-anchor="middle" class="donut-total">' + fmtDur(total) + "</text>" +
+    '<text x="60" y="72" text-anchor="middle" class="donut-cap">total</text></svg>';
+  const legend = document.createElement("div");
+  legend.className = "legend";
+  for (const [cat, mins] of stats.by_category) {
+    const pct = Math.round((mins / total) * 100);
+    legend.innerHTML +=
+      '<div class="legend-row"><span class="dot" style="background:' + colorFor(cat) + '"></span>' +
+      '<span class="legend-name">' + escapeHtml(cat) + "</span>" +
+      '<span class="legend-bar"><span class="legend-fill" style="width:' + pct + "%;background:" + colorFor(cat) + '"></span></span>' +
+      '<span class="legend-val">' + fmtDur(mins) + " · " + pct + "%</span></div>";
+  }
+  box.appendChild(wrap);
+  box.appendChild(legend);
 }
 
-// ---- spec §6.3: collaborators ----------------------------------------------
+// ---- spec §6.3: collaborators ----------------------------------------------------------
 function renderCollab(list) {
   const box = $("#collaborators");
   box.innerHTML = "";
   if (!list.length) {
-    box.innerHTML = '<div class="empty">No participants yet</div>';
+    box.innerHTML = '<div class="empty">No participants logged yet.</div>';
     return;
   }
-  for (const p of list) {
+  const max = Math.max(...list.map((p) => p.minutes));
+  list.forEach((p, i) => {
     const row = document.createElement("div");
     row.className = "collab-row";
-    row.innerHTML = "<span>" + escapeHtml(p.name) + "</span><span>" + fmtDur(p.minutes) + "</span>";
-    // click-to-filter (spec §6.3)
-    row.addEventListener("click", () => {
-      $("#participant-filter").value = p.name;
-      state.participant = p.name;
-      renderTimeline();
-    });
+    const initials = p.name.trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
+    row.innerHTML =
+      '<span class="rank">' + (i + 1) + "</span>" +
+      '<span class="avatar" style="background:' + colorFor(p.name) + '">' + escapeHtml(initials) + "</span>" +
+      '<span class="collab-main"><span class="collab-name">' + escapeHtml(p.name) + "</span>" +
+      '<span class="collab-bar"><span class="collab-fill" style="width:' + (p.minutes / max * 100).toFixed(1) + "%;background:" + colorFor(p.name) + '"></span></span></span>' +
+      '<span class="collab-time">' + fmtDur(p.minutes) + "</span>";
+    row.title = "Click to filter the timeline by " + p.name;
+    row.addEventListener("click", () => setParticipantFilter(p.name));
     box.appendChild(row);
+  });
+}
+
+// ---- participant filter chip ---------------------------------------------------------------
+function setParticipantFilter(name) {
+  state.participant = name;
+  $("#participant-filter").value = name;
+  updateChip();
+  renderTimeline();
+}
+function clearParticipantFilter() {
+  state.participant = "";
+  $("#participant-filter").value = "";
+  updateChip();
+  renderTimeline();
+}
+function updateChip() {
+  const chip = $("#filter-chip");
+  if (state.participant) {
+    chip.textContent = state.participant + "  ×";
+    chip.classList.remove("hidden");
+  } else {
+    chip.classList.add("hidden");
   }
 }
 
-// ---- spec §6.4: semantic search ---------------------------------------------
+// ---- spec §6.4: semantic search --------------------------------------------------------------------------------
 let searchTimer = null;
 function onSearchInput() {
   clearTimeout(searchTimer);
@@ -166,29 +249,30 @@ function onSearchInput() {
       .catch(() => {});
   }, 300);
 }
+function scoreClass(s) { return s >= 0.6 ? "score-high" : s >= 0.35 ? "score-mid" : "score-low"; }
 function renderSearch(results) {
   const box = $("#search-results");
   box.innerHTML = "";
   if (!results.length) {
-    box.innerHTML = '<div class="empty">No matches (descriptions may still be embedding)</div>';
+    box.innerHTML = '<div class="empty">No matches — descriptions may still be embedding (worker runs every 30s).</div>';
     return;
   }
   for (const r of results) {
     const a = r.activity;
     const row = document.createElement("div");
     row.className = "search-row";
-    const score = document.createElement("span");
-    score.className = "score";
-    score.textContent = r.score.toFixed(2);
-    const txt = document.createElement("span");
-    txt.textContent = a.category + " · " + (a.description || "(no description)") + " · " + new Date(a.start_time).toLocaleString();
-    row.appendChild(score); row.appendChild(txt);
+    row.innerHTML =
+      '<span class="score-pill ' + scoreClass(r.score) + '">' + r.score.toFixed(2) + "</span>" +
+      '<span class="search-main"><span class="search-title"><span class="dot" style="background:' + colorFor(a.category) + '"></span>' +
+      escapeHtml(a.category) + " · " + escapeHtml(a.description || "(no description)") + "</span>" +
+      '<span class="search-meta">' + new Date(a.start_time).toLocaleString() +
+      (a.participants.length ? " · with " + escapeHtml(a.participants.join(", ")) : "") + "</span></span>";
     row.addEventListener("click", () => openEditor(a));
     box.appendChild(row);
   }
 }
 
-// ---- spec §6.5: independent activity editor ----------------------------------
+// ---- spec §6.5: independent activity editor ----------------------------------------------------------------
 function toLocalInput(iso) {
   if (!iso) return "";
   const d = new Date(iso);
@@ -240,11 +324,12 @@ async function saveEditor() {
   }
 }
 
-// ---- init ---------------------------------------------------------------------
+// ---- init ------------------------------------------------------------------------------------------------
 function init() {
   setRange(daysAgo(6), new Date()); // spec §6.1 default: last 7 days
-  $("#from").addEventListener("change", (e) => { state.from = e.target.value; loadAll(); });
-  $("#to").addEventListener("change", (e) => { state.to = e.target.value; loadAll(); });
+  renderAxis();
+  $("#from").addEventListener("change", (e) => { state.from = e.target.value; $("#range-note").textContent = formatRange(); loadAll(); });
+  $("#to").addEventListener("change", (e) => { state.to = e.target.value; $("#range-note").textContent = formatRange(); loadAll(); });
   document.querySelectorAll("[data-range]").forEach((b) =>
     b.addEventListener("click", () => {
       const v = b.getAttribute("data-range");
@@ -258,8 +343,13 @@ function init() {
   $("#participant-filter").addEventListener("input", (e) => {
     clearTimeout(pTimer);
     const val = e.target.value;
-    pTimer = setTimeout(() => { state.participant = val.trim(); renderTimeline(); }, 200);
+    pTimer = setTimeout(() => {
+      state.participant = val.trim();
+      updateChip();
+      renderTimeline();
+    }, 200);
   });
+  $("#filter-chip").addEventListener("click", clearParticipantFilter);
   $("#search-q").addEventListener("input", onSearchInput);
   $("#ed-save").addEventListener("click", saveEditor);
   $("#ed-cancel").addEventListener("click", closeEditor);

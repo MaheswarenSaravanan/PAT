@@ -27,3 +27,6 @@ rustc-ice-*.txt
 # Added by cargo
 
 /target
+
+# fastembed local model cache (90MB+; never commit)
+.fastembed_cache/

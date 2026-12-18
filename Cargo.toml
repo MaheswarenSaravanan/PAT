@@ -5,7 +5,6 @@ edition = "2024"
 description = "Cross-platform personal activity tracker: CLI + TUI + local web dashboard with semantic search"
 license = "MIT"
 repository = "https://github.com/MaheswarenSaravanan/PAT"
-homepage = "https://github.com/MaheswarenSaravanan/PAT"
 readme = "README.md"
 keywords = ["cli", "tui", "tracker", "productivity", "sqlite"]
 categories = ["command-line-utilities"]

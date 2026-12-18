@@ -69,8 +69,11 @@ cargo build --release
 
 1. **Startup checks** — if a previous day's session was never ended, PAT prompts for its end
    time (`HH:MM`); if today's latest activity has no description, PAT offers a one-line note
-   (Enter to skip).
-2. **Category** (built-in `end` closes the day) → **Participants** (optional, fuzzy
+   (Enter to skip). A skipped note is offered again on the next `pat` run until filled in.
+2. **Template** (only when templates are configured) — first option is **Skip** (normal category
+   selection). Choosing a template fixes its category + participants and jumps to the description
+   step (pre-filled when the template has a default description).
+3. **Category** (built-in `end` closes the day) → **Participants** (optional, fuzzy
    autocomplete from names you've used) → **Description** (optional) → saved with the current
    local timestamp. Saving closes the previous activity of the same day.
 
@@ -79,8 +82,10 @@ Keys: `↑/↓` or `j/k` navigate, `Enter` confirm, `Esc` back/cancel, `Tab` acc
 
 ### Setup TUI
 
-Add/rename/delete categories (`start` and `end` are system-reserved), and move the database to
-another folder (existing `pat.db` can be moved or left behind for a fresh start).
+Add/rename/delete categories (`start` and `end` are system-reserved), manage **templates**
+(one-keystroke logging presets: name, category, participants, optional default description),
+and move the database to another folder (existing `pat.db` can be moved or left behind for a
+fresh start).
 
 ## Storage paths
 
@@ -96,6 +101,13 @@ another folder (existing `pat.db` can be moved or left behind for a fresh start)
 # db_path = "/some/where/pat.db"   # override the database location
 categories = ["work", "call", "meeting", "break", "gym"]
 port = 3000                        # default dashboard port
+
+# One-keystroke logging presets — first screen of the main TUI ("Skip" is always first)
+[[templates]]
+name = "daily standup"
+category = "call"
+participants = "Alice, Bob"
+description = "morning sync"       # optional default description
 ```
 
 ## Dashboard
@@ -124,7 +136,7 @@ keeping CLI startup instant.
 ## Development
 
 ```bash
-cargo test                      # 41 tests: CLI parse, config, db rules, fuzzy, API, TUI helpers
+cargo test                      # 45 tests: CLI parse, config, db rules, fuzzy, API, TUI helpers
 cargo test embedding -- --ignored   # embedding model smoke test (downloads model first time)
 cargo clippy --all-targets     # clean
 ```

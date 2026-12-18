@@ -182,6 +182,9 @@ pub enum Screen {
     },
     /// spec §3.A.2 smart description backfill (D6)
     Backfill { activity: Activity, input: String },
+    /// Template picker — first screen of the logging flow when templates exist.
+    /// Index 0 is always "Skip" (goes to normal category selection).
+    Template { selected: usize },
     Main { step: MainStep },
 }
 
@@ -241,6 +244,9 @@ impl App {
                     activity: act,
                     input: String::new(),
                 }
+            } else if !cfg.templates.is_empty() {
+                // Templates exist: they are the first screen of the logging flow.
+                Screen::Template { selected: 0 }
             } else {
                 Screen::Main {
                     step: MainStep::Category { selected: 0 },
@@ -280,11 +286,11 @@ impl App {
         if k.modifiers.contains(KeyModifiers::CONTROL) && k.code == KeyCode::Char('c') {
             return Flow::Quit;
         }
-        let in_category = matches!(
+        let in_list = matches!(
             self.screen,
             Screen::Main {
                 step: MainStep::Category { .. }
-            }
+            } | Screen::Template { .. }
         );
         match k.code {
             KeyCode::Esc => self.escape(),
@@ -293,16 +299,28 @@ impl App {
             KeyCode::Tab => self.tab(),
             KeyCode::Up => self.move_sel(-1),
             KeyCode::Down => self.move_sel(1),
-            KeyCode::Char('k') if in_category => self.move_sel(-1),
-            KeyCode::Char('j') if in_category => self.move_sel(1),
+            KeyCode::Char('k') if in_list => self.move_sel(-1),
+            KeyCode::Char('j') if in_list => self.move_sel(1),
             KeyCode::Char(c) => self.push_char(c),
             _ => Flow::Continue,
         }
     }
 
+    /// Skip path: go straight to the main form. A skipped backfill note is
+    /// offered again on the next `pat` run (spec §3.B.3: blank descriptions
+    /// "can be left blank ... and filled in on the next pat run").
+    fn goto_main(&mut self) -> Flow {
+        self.screen = Screen::Main {
+            step: MainStep::Category { selected: 0 },
+        };
+        Flow::Continue
+    }
+
     fn escape(&mut self) -> Flow {
         match &self.screen {
-            Screen::Recovery { .. } | Screen::Backfill { .. } => self.advance(),
+            Screen::Recovery { .. } => self.advance(),
+            Screen::Backfill { .. } => self.goto_main(),
+            Screen::Template { .. } => self.goto_main(),
             Screen::Main {
                 step: MainStep::Description { .. },
             } => {
@@ -355,14 +373,35 @@ impl App {
                 }
             }
             Screen::Backfill { activity, input } => {
-                // spec §3.A.2 / D6: Enter to skip when empty
-                if !input.trim().is_empty()
-                    && let Err(e) =
-                        crate::db::activities::update_description(&self.conn, activity.id, input.trim())
+                // spec §3.A.2 / D6: Enter with empty input skips the note;
+                // it is offered again on the next run (spec §3.B.3).
+                if input.trim().is_empty() {
+                    self.goto_main()
+                } else if let Err(e) =
+                    crate::db::activities::update_description(&self.conn, activity.id, input.trim())
                 {
-                    return Flow::Exit(format!("error: {e}"));
+                    Flow::Exit(format!("error: {e}"))
+                } else {
+                    self.advance()
                 }
-                self.advance()
+            }
+            Screen::Template { selected } => {
+                if selected == 0 {
+                    // Skip: mem::replace already put us on Main/Category.
+                    Flow::Continue
+                } else if let Some(t) = self.cfg.templates.get(selected - 1).cloned() {
+                    // Fixed category + participants; description step is pre-filled.
+                    self.category = t.category.clone();
+                    self.participants = t.participants.clone();
+                    self.screen = Screen::Main {
+                        step: MainStep::Description {
+                            input: t.description.clone(),
+                        },
+                    };
+                    Flow::Continue
+                } else {
+                    Flow::Continue
+                }
             }
             Screen::Main { step } => match step {
                 MainStep::Category { selected } => {
@@ -444,6 +483,7 @@ impl App {
             Screen::Backfill { input, .. } => {
                 input.pop();
             }
+            Screen::Template { .. } => {}
             Screen::Main { step } => match step {
                 MainStep::Participants { input, suggestions, sel } => {
                     input.pop();
@@ -481,6 +521,12 @@ impl App {
 
     fn move_sel(&mut self, delta: isize) -> Flow {
         match &mut self.screen {
+            Screen::Template { selected } => {
+                // +1 for the Skip entry.
+                let n = (self.cfg.templates.len() + 1) as isize;
+                let cur = *selected as isize + delta;
+                *selected = cur.clamp(0, n - 1) as usize;
+            }
             Screen::Main {
                 step: MainStep::Category { selected },
             } => {
@@ -514,6 +560,7 @@ impl App {
                 *error = None;
             }
             Screen::Backfill { input, .. } => input.push(c),
+            Screen::Template { .. } => {}
             Screen::Main { step } => match step {
                 MainStep::Category { .. } => {}
                 MainStep::Participants {
@@ -538,6 +585,7 @@ fn screen_label(screen: &Screen) -> &'static str {
     match screen {
         Screen::Recovery { .. } => "recovery · previous session",
         Screen::Backfill { .. } => "backfill · previous note",
+        Screen::Template { .. } => "template · pick or skip",
         Screen::Main {
             step: MainStep::Category { .. },
         } => "new activity · category",
@@ -698,21 +746,63 @@ fn render(f: &mut Frame, app: &App) {
             ]));
             v
         }
+        // spec §3.A.2: quick 1-line prompt with the exact spec wording.
         Screen::Backfill { activity, input } => vec![
-            section_title("✎", "Add a note", theme::ACCENT, None),
             Line::from(""),
-            Line::from(vec![
-                Span::styled(
-                    format!("● {}  ", activity.category),
-                    Style::default().fg(theme::category_color(&activity.category)),
+            Line::styled(
+                format!(
+                    "Add a note for your previous '{}' (Enter to skip):",
+                    activity.category
                 ),
-                Span::styled("has no description yet", Style::default().fg(theme::DIM)),
-            ]),
+                Style::default().fg(theme::TEXT),
+            ),
             Line::from(""),
             input_line(input),
-            Line::from(""),
-            hint_bar(&[("Enter", "save (empty skips)"), ("Esc", "skip")]),
         ],
+        Screen::Template { selected } => {
+            let mut v = vec![
+                section_title(
+                    "◧",
+                    "Template?",
+                    theme::ACCENT,
+                    Some("fixed category + participants"),
+                ),
+                Line::from(""),
+            ];
+            let n = app.cfg.templates.len();
+            for i in 0..=n {
+                let is_sel = i == *selected;
+                let marker = Span::styled(
+                    if is_sel { "❯ " } else { "  " },
+                    Style::default().fg(if is_sel { theme::ACCENT } else { theme::BORDER }),
+                );
+                if i == 0 {
+                    v.push(Line::from(vec![
+                        marker,
+                        Span::styled(
+                            "Skip — choose category manually",
+                            Style::default().fg(if is_sel { theme::TEXT } else { theme::DIM }),
+                        ),
+                    ]));
+                } else {
+                    let t = &app.cfg.templates[i - 1];
+                    let mut label = format!("{} — {}", t.name, t.category);
+                    if !t.participants.is_empty() {
+                        label.push_str(&format!(" · {}", t.participants));
+                    }
+                    v.push(Line::from(vec![
+                        marker,
+                        Span::styled(
+                            label,
+                            Style::default().fg(if is_sel { theme::TEXT } else { theme::DIM }),
+                        ),
+                    ]));
+                }
+            }
+            v.push(Line::from(""));
+            v.push(hint_bar(&[("Enter", "select"), ("Esc", "skip")]));
+            v
+        }
         Screen::Main { step } => match step {
             MainStep::Category { selected } => {
                 let mut v = vec![step_bar(0), Line::from("")];
@@ -912,7 +1002,28 @@ pub fn run_main(cfg: &Config, paths: &Paths) -> Result<()> {
 
 pub enum SetupScreen {
     Categories { selected: usize, mode: CatMode, error: Option<String> },
+    Templates { selected: usize, mode: TplMode, error: Option<String> },
     DbFolder { mode: DbMode, error: Option<String> },
+}
+
+/// Template management on the setup Templates page.
+pub enum TplMode {
+    None,
+    Add {
+        step: TplStep,
+        name: String,
+        category_idx: usize,
+        participants: String,
+        description: String,
+    },
+    ConfirmDelete { idx: usize },
+}
+
+pub enum TplStep {
+    Name,
+    Category,
+    Participants,
+    Description,
 }
 
 pub enum CatMode {
@@ -959,9 +1070,23 @@ impl SetupApp {
             KeyCode::Enter => {
                 let on_categories_list =
                     matches!(self.screen, SetupScreen::Categories { mode: CatMode::None, .. });
+                let on_templates_list = matches!(
+                    self.screen,
+                    SetupScreen::Templates {
+                        mode: TplMode::None,
+                        ..
+                    }
+                );
                 let flow = self.enter();
                 if on_categories_list {
-                    // Enter on the categories list advances to the database folder page.
+                    // Enter on the categories list advances to the templates page.
+                    self.screen = SetupScreen::Templates {
+                        selected: 0,
+                        mode: TplMode::None,
+                        error: None,
+                    };
+                } else if on_templates_list {
+                    // Enter on the templates list advances to the database folder page.
                     self.screen = SetupScreen::DbFolder {
                         mode: DbMode::None,
                         error: None,
@@ -986,6 +1111,18 @@ impl SetupApp {
                     CatMode::None => Flow::Quit,
                     other => {
                         *mode = CatMode::None;
+                        let _ = other;
+                        Flow::Continue
+                    }
+                }
+            }
+            SetupScreen::Templates { mode, error, .. } => {
+                *error = None;
+                match std::mem::replace(mode, TplMode::None) {
+                    // Esc with no active input saves and exits (run_setup persists).
+                    TplMode::None => Flow::Quit,
+                    other => {
+                        *mode = TplMode::None;
                         let _ = other;
                         Flow::Continue
                     }
@@ -1048,6 +1185,82 @@ impl SetupApp {
                     }
                 }
             }
+            SetupScreen::Templates { selected, mode, error } => {
+                let taken = std::mem::replace(mode, TplMode::None);
+                match taken {
+                    TplMode::Add {
+                        step,
+                        name,
+                        category_idx,
+                        participants,
+                        description,
+                    } => {
+                        let next = match step {
+                            TplStep::Name => {
+                                if name.trim().is_empty() {
+                                    *error = Some("Template name cannot be empty".to_string());
+                                    Some(TplStep::Name)
+                                } else {
+                                    *error = None;
+                                    Some(TplStep::Category)
+                                }
+                            }
+                            TplStep::Category => {
+                                *error = None;
+                                Some(TplStep::Participants)
+                            }
+                            TplStep::Participants => {
+                                *error = None;
+                                Some(TplStep::Description)
+                            }
+                            TplStep::Description => {
+                                let category = self
+                                    .cfg
+                                    .categories
+                                    .get(category_idx)
+                                    .cloned()
+                                    .unwrap_or_default();
+                                match config::validate_template(&self.cfg, name.trim(), &category)
+                                {
+                                    Ok(()) => {
+                                        self.cfg.templates.push(config::Template {
+                                            name: name.trim().to_string(),
+                                            category,
+                                            participants: participants.trim().to_string(),
+                                            description: description.trim().to_string(),
+                                        });
+                                        *error = None;
+                                        None
+                                    }
+                                    Err(e) => {
+                                        *error = Some(e);
+                                        Some(TplStep::Name)
+                                    }
+                                }
+                            }
+                        };
+                        *mode = match next {
+                            Some(s) => TplMode::Add {
+                                step: s,
+                                name,
+                                category_idx,
+                                participants,
+                                description,
+                            },
+                            None => TplMode::None,
+                        };
+                        Flow::Continue
+                    }
+                    TplMode::ConfirmDelete { idx } => {
+                        self.cfg.templates.remove(idx);
+                        *selected = (*selected).min(self.cfg.templates.len().saturating_sub(1));
+                        *error = None;
+                        Flow::Continue
+                    }
+                    // Enter on the list itself = "next" (navigation handled in key()).
+                    TplMode::None => Flow::Continue,
+                }
+            }
             SetupScreen::DbFolder { mode, error } => {
                 let taken = std::mem::replace(mode, DbMode::None);
                 match taken {
@@ -1093,6 +1306,29 @@ impl SetupApp {
                 }
                 _ => {}
             },
+            SetupScreen::Templates { mode, .. } => {
+                if let TplMode::Add {
+                    step,
+                    name,
+                    participants,
+                    description,
+                    ..
+                } = mode
+                {
+                    match step {
+                        TplStep::Name => {
+                            name.pop();
+                        }
+                        TplStep::Participants => {
+                            participants.pop();
+                        }
+                        TplStep::Description => {
+                            description.pop();
+                        }
+                        TplStep::Category => {}
+                    }
+                }
+            }
             SetupScreen::DbFolder { mode, .. } => {
                 if let DbMode::Path(t) = mode {
                     t.pop();
@@ -1110,6 +1346,34 @@ impl SetupApp {
             }
             let cur = *selected as isize + delta;
             *selected = cur.clamp(0, n - 1) as usize;
+        }
+        if let SetupScreen::Templates {
+            selected,
+            mode: TplMode::None,
+            ..
+        } = &mut self.screen
+        {
+            let n = self.cfg.templates.len() as isize;
+            if n > 0 {
+                let cur = *selected as isize + delta;
+                *selected = cur.clamp(0, n - 1) as usize;
+            }
+        }
+        if let SetupScreen::Templates {
+            mode:
+                TplMode::Add {
+                    step: TplStep::Category,
+                    category_idx,
+                    ..
+                },
+            ..
+        } = &mut self.screen
+        {
+            let n = self.cfg.categories.len() as isize;
+            if n > 0 {
+                let cur = *category_idx as isize + delta;
+                *category_idx = cur.clamp(0, n - 1) as usize;
+            }
         }
         Flow::Continue
     }
@@ -1156,6 +1420,53 @@ impl SetupApp {
                     },
                 }
                 if !matches!(mode, CatMode::None) {
+                    *error = None;
+                }
+            }
+            SetupScreen::Templates { selected, mode, error } => {
+                match mode {
+                    // Command keys only when no input is active.
+                    TplMode::None => match c {
+                        'a' => {
+                            *mode = TplMode::Add {
+                                step: TplStep::Name,
+                                name: String::new(),
+                                category_idx: 0,
+                                participants: String::new(),
+                                description: String::new(),
+                            }
+                        }
+                        'd' if !self.cfg.templates.is_empty() => {
+                            *mode = TplMode::ConfirmDelete { idx: *selected }
+                        }
+                        _ => {}
+                    },
+                    TplMode::Add {
+                        step,
+                        name,
+                        participants,
+                        description,
+                        ..
+                    } => match step {
+                        TplStep::Name => name.push(c),
+                        TplStep::Participants => participants.push(c),
+                        TplStep::Description => description.push(c),
+                        TplStep::Category => {}
+                    },
+                    TplMode::ConfirmDelete { .. } => match c {
+                        'y' => {
+                            if let TplMode::ConfirmDelete { idx } = mode {
+                                self.cfg.templates.remove(*idx);
+                                *selected = (*selected)
+                                    .min(self.cfg.templates.len().saturating_sub(1));
+                            }
+                            *mode = TplMode::None;
+                        }
+                        'n' => *mode = TplMode::None,
+                        _ => {}
+                    },
+                }
+                if !matches!(mode, TplMode::None) {
                     *error = None;
                 }
             }
@@ -1213,7 +1524,7 @@ fn render_setup(f: &mut Frame, app: &SetupApp) {
             Style::default().fg(theme::ACCENT).add_modifier(Modifier::BOLD),
         ),
         Span::styled(
-            "  categories & database folder",
+            "  categories, templates & database folder",
             Style::default().fg(theme::DIM),
         ),
     ]);
@@ -1334,6 +1645,147 @@ fn render_setup(f: &mut Frame, app: &SetupApp) {
                 v.push(error_line(e));
             }
             ("categories", v)
+        }
+        SetupScreen::Templates { selected, mode, error } => {
+            let mut v = vec![
+                section_title(
+                    "◧",
+                    "Templates",
+                    theme::ACCENT,
+                    Some("one-keystroke logging presets"),
+                ),
+                Line::from(""),
+            ];
+            match mode {
+                TplMode::None => {
+                    for (i, t) in app.cfg.templates.iter().enumerate() {
+                        let is_sel = i == *selected;
+                        let mut spans = vec![Span::styled(
+                            if is_sel { "❯ " } else { "  " },
+                            Style::default().fg(if is_sel { theme::ACCENT } else { theme::BORDER }),
+                        )];
+                        let mut label = format!("{} — {}", t.name, t.category);
+                        if !t.participants.is_empty() {
+                            label.push_str(&format!(" · {}", t.participants));
+                        }
+                        spans.push(Span::styled(
+                            label,
+                            Style::default().fg(if is_sel { theme::TEXT } else { theme::DIM }),
+                        ));
+                        v.push(Line::from(spans));
+                    }
+                    if app.cfg.templates.is_empty() {
+                        v.push(Line::styled(
+                            "No templates yet — press 'a' to add one.",
+                            Style::default().fg(theme::DIM),
+                        ));
+                    }
+                    v.push(Line::from(""));
+                    v.push(hint_bar(&[
+                        ("a", "add"),
+                        ("d", "delete"),
+                        ("Enter", "next"),
+                        ("Esc", "save & exit"),
+                    ]));
+                }
+                TplMode::Add {
+                    step,
+                    name,
+                    category_idx,
+                    participants,
+                    description,
+                } => match step {
+                    TplStep::Name => {
+                        v.push(Line::from(vec![
+                            Span::styled("Template name   ", Style::default().fg(theme::DIM)),
+                            Span::styled(name.clone(), Style::default().fg(theme::TEXT)),
+                            Span::styled("▏", Style::default().fg(theme::ACCENT)),
+                        ]));
+                        v.push(hint_bar(&[("Enter", "next"), ("Esc", "cancel")]));
+                    }
+                    TplStep::Category => {
+                        v.push(Line::from("Category:"));
+                        for (i, cat) in app.cfg.categories.iter().enumerate() {
+                            let is_sel = i == *category_idx;
+                            v.push(Line::from(vec![
+                                Span::styled(
+                                    if is_sel { "❯ " } else { "  " },
+                                    Style::default().fg(if is_sel {
+                                        theme::ACCENT
+                                    } else {
+                                        theme::BORDER
+                                    }),
+                                ),
+                                Span::styled(
+                                    cat.clone(),
+                                    Style::default().fg(if is_sel {
+                                        theme::TEXT
+                                    } else {
+                                        theme::DIM
+                                    }),
+                                ),
+                            ]));
+                        }
+                        v.push(hint_bar(&[
+                            ("↑/↓", "choose"),
+                            ("Enter", "next"),
+                            ("Esc", "cancel"),
+                        ]));
+                    }
+                    TplStep::Participants => {
+                        v.push(Line::from(vec![
+                            Span::styled(
+                                format!("Participants for '{}'   ", name.trim()),
+                                Style::default().fg(theme::DIM),
+                            ),
+                            Span::styled(participants.clone(), Style::default().fg(theme::TEXT)),
+                            Span::styled("▏", Style::default().fg(theme::ACCENT)),
+                        ]));
+                        v.push(hint_bar(&[("Enter", "next"), ("Esc", "cancel")]));
+                    }
+                    TplStep::Description => {
+                        v.push(Line::from(vec![
+                            Span::styled(
+                                format!("Default description for '{}'   ", name.trim()),
+                                Style::default().fg(theme::DIM),
+                            ),
+                            Span::styled(description.clone(), Style::default().fg(theme::TEXT)),
+                            Span::styled("▏", Style::default().fg(theme::ACCENT)),
+                        ]));
+                        v.push(hint_bar(&[("Enter", "save"), ("Esc", "cancel")]));
+                    }
+                },
+                TplMode::ConfirmDelete { idx } => {
+                    let name = app
+                        .cfg
+                        .templates
+                        .get(*idx)
+                        .map(|t| t.name.as_str())
+                        .unwrap_or("?");
+                    v.push(Line::from(vec![
+                        Span::styled("Delete template '", Style::default().fg(theme::DANGER)),
+                        Span::styled(
+                            name.to_string(),
+                            Style::default().fg(theme::DANGER).add_modifier(Modifier::BOLD),
+                        ),
+                        Span::styled("'?   ", Style::default().fg(theme::DANGER)),
+                        Span::styled(
+                            "y",
+                            Style::default().fg(theme::SUCCESS).add_modifier(Modifier::BOLD),
+                        ),
+                        Span::styled(" confirm   ", Style::default().fg(theme::DIM)),
+                        Span::styled(
+                            "n",
+                            Style::default().fg(theme::ACCENT).add_modifier(Modifier::BOLD),
+                        ),
+                        Span::styled(" cancel", Style::default().fg(theme::DIM)),
+                    ]));
+                }
+            }
+            if let Some(e) = error {
+                v.push(error_line(e));
+            }
+            ("templates", v)
         }
         SetupScreen::DbFolder { mode, error } => {
             let mut v = vec![

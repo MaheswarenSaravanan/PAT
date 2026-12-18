@@ -11,12 +11,26 @@ use serde::{Deserialize, Serialize};
 pub const RESERVED_CATEGORIES: [&str; 2] = ["start", "end"];
 pub const DEFAULT_CATEGORIES: [&str; 5] = ["work", "call", "meeting", "break", "gym"];
 
+/// A reusable logging preset: fixed category + participants (and an optional
+/// default description), offered as the first screen of the main TUI.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Template {
+    pub name: String,
+    pub category: String,
+    #[serde(default)]
+    pub participants: String,
+    #[serde(default)]
+    pub description: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
     /// Override for pat.db location; None = OS default data directory.
     pub db_path: Option<PathBuf>,
     pub categories: Vec<String>,
+    #[serde(default)]
+    pub templates: Vec<Template>,
     pub port: u16,
 }
 
@@ -25,6 +39,7 @@ impl Default for Config {
         Self {
             db_path: None,
             categories: DEFAULT_CATEGORIES.iter().map(|s| s.to_string()).collect(),
+            templates: Vec::new(),
             port: 3000,
         }
     }
@@ -84,6 +99,26 @@ impl Config {
         v.push("end".to_string());
         v
     }
+}
+
+/// Validation for template creation: name non-empty + unique, category
+/// non-empty and not system-reserved.
+pub fn validate_template(cfg: &Config, name: &str, category: &str) -> Result<(), String> {
+    let n = name.trim();
+    let c = category.trim();
+    if n.is_empty() {
+        return Err("Template name cannot be empty".to_string());
+    }
+    if c.is_empty() {
+        return Err("Template category cannot be empty".to_string());
+    }
+    if RESERVED_CATEGORIES.contains(&c) {
+        return Err(format!("'{c}' is system-reserved and cannot be used"));
+    }
+    if cfg.templates.iter().any(|t| t.name == n) {
+        return Err(format!("'{n}' already exists"));
+    }
+    Ok(())
 }
 
 /// spec §3.C: validation for setup category edits.
@@ -173,6 +208,40 @@ mod tests {
         assert_eq!(sel.last().unwrap(), "end");
         assert!(!sel.contains(&"start".to_string()));
         assert!(sel.contains(&"work".to_string()));
+    }
+
+    #[test]
+    fn template_roundtrip_and_validation() {
+        let cfg = Config {
+            templates: vec![Template {
+                name: "standup".into(),
+                category: "call".into(),
+                participants: "Alice".into(),
+                description: String::new(),
+            }],
+            ..Default::default()
+        };
+        let text = toml::to_string_pretty(&cfg).unwrap();
+        let back: Config = toml::from_str(&text).unwrap();
+        assert_eq!(back.templates.len(), 1);
+        assert_eq!(back.templates[0].name, "standup");
+        assert_eq!(back.templates[0].participants, "Alice");
+        // validation: duplicate name, empty name, reserved category
+        assert!(validate_template(&cfg, "standup", "call").is_err());
+        assert!(validate_template(&cfg, "", "call").is_err());
+        assert!(validate_template(&cfg, "retro", "end").is_err());
+        assert!(validate_template(&cfg, "retro", "work").is_ok());
+    }
+
+    #[test]
+    fn default_config_has_no_templates() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths {
+            config_file: dir.path().join("config.toml"),
+            data_dir: dir.path().to_path_buf(),
+        };
+        let cfg = Config::load(&paths).unwrap();
+        assert!(cfg.templates.is_empty());
     }
 
     #[test]

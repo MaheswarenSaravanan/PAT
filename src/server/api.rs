@@ -116,15 +116,17 @@ async fn update_activity(
     Path(id): Path<i64>,
     Json(body): Json<ActivityPut>,
 ) -> Response {
-    if let Some(c) = &body.category {
-        if RESERVED_CATEGORIES.contains(&c.as_str()) {
-            return (StatusCode::BAD_REQUEST, "category reserved".to_string()).into_response();
-        }
+    if let Some(c) = &body.category
+        && RESERVED_CATEGORIES.contains(&c.as_str())
+    {
+        return (StatusCode::BAD_REQUEST, "category reserved".to_string()).into_response();
     }
-    let mut u = activities::ActivityUpdate::default();
-    u.category = body.category;
-    u.participants = body.participants;
-    u.description = body.description;
+    let mut u = activities::ActivityUpdate {
+        category: body.category,
+        participants: body.participants,
+        description: body.description,
+        ..Default::default()
+    };
     if let Some(st) = &body.start_time {
         match chrono::DateTime::parse_from_rfc3339(st) {
             Ok(dt) => u.start_time = Some(dt.with_timezone(&chrono::Local)),
@@ -140,11 +142,9 @@ async fn update_activity(
         Some(Some(v)) => match chrono::DateTime::parse_from_rfc3339(v) {
             Ok(dt) => {
                 let end = dt.with_timezone(&chrono::Local);
-                if let Some(start) = u.start_time {
-                    if end < start {
-                        return (StatusCode::BAD_REQUEST, "end_time before start_time".to_string())
-                            .into_response();
-                    }
+                if let Some(start) = u.start_time && end < start {
+                    return (StatusCode::BAD_REQUEST, "end_time before start_time".to_string())
+                        .into_response();
                 }
                 u.end_time = Some(Some(v.clone()));
             }
@@ -223,7 +223,7 @@ async fn collaborators(State(s): State<Arc<AppState>>, Query(q): Query<RangeQuer
             }
         }
     }
-    acc.sort_by(|a, b| b.1.cmp(&a.1));
+    acc.sort_by_key(|a| std::cmp::Reverse(a.1));
     Json(
         acc.into_iter()
             .map(|(name, minutes)| CollabJson { name, minutes })

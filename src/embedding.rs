@@ -84,7 +84,7 @@ pub fn search(conn: &Connection, query: &str, limit: usize) -> Result<Vec<(i64, 
     Ok(rows
         .collect::<rusqlite::Result<Vec<_>>>()?
         .into_iter()
-        .map(|(id, dist)| (id, 1.0 - dist as f64))
+        .map(|(id, dist)| (id, 1.0 - dist))
         .collect())
 }
 

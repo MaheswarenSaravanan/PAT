@@ -201,7 +201,7 @@ pub fn distinct_participants(conn: &Connection) -> Result<Vec<String>> {
             }
         }
     }
-    out.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()));
+    out.sort_by_key(|a| a.to_lowercase());
     Ok(out)
 }
 

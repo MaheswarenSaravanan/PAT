@@ -118,7 +118,7 @@ impl App {
     }
 
     /// After recovery/backfill: backfill check, then the main form.
-    fn to_next(&mut self) -> Flow {
+    fn advance(&mut self) -> Flow {
         let today = Local::now().format("%Y-%m-%d").to_string();
         match crate::db::activities::latest_today_without_description(&self.conn, &today) {
             Ok(Some(act)) => {
@@ -162,7 +162,7 @@ impl App {
 
     fn escape(&mut self) -> Flow {
         match &self.screen {
-            Screen::Recovery { .. } | Screen::Backfill { .. } => self.to_next(),
+            Screen::Recovery { .. } | Screen::Backfill { .. } => self.advance(),
             Screen::Main {
                 step: MainStep::Description { .. },
             } => {
@@ -202,7 +202,7 @@ impl App {
                         {
                             return Flow::Exit(format!("error: {e}"));
                         }
-                        self.to_next()
+                        self.advance()
                     }
                     None => {
                         self.screen = Screen::Recovery {
@@ -216,14 +216,13 @@ impl App {
             }
             Screen::Backfill { activity, input } => {
                 // spec §3.A.2 / D6: Enter to skip when empty
-                if !input.trim().is_empty() {
-                    if let Err(e) =
+                if !input.trim().is_empty()
+                    && let Err(e) =
                         crate::db::activities::update_description(&self.conn, activity.id, input.trim())
-                    {
-                        return Flow::Exit(format!("error: {e}"));
-                    }
+                {
+                    return Flow::Exit(format!("error: {e}"));
                 }
-                self.to_next()
+                self.advance()
             }
             Screen::Main { step } => match step {
                 MainStep::Category { selected } => {
@@ -331,11 +330,11 @@ impl App {
                     sel,
                 },
         } = &mut self.screen
+            && *sel >= 0
+            && (*sel as usize) < suggestions.len()
         {
-            if *sel >= 0 && (*sel as usize) < suggestions.len() {
-                *input = suggestions[*sel as usize].clone();
-                *sel = -1;
-            }
+            *input = suggestions[*sel as usize].clone();
+            *sel = -1;
         }
         Flow::Continue
     }
@@ -394,13 +393,7 @@ impl App {
         Flow::Continue
     }
 
-    fn suggestions_for(&self, input: &str) -> Vec<String> {
-        if input.trim().is_empty() {
-            return Vec::new();
-        }
-        let names = crate::db::activities::distinct_participants(&self.conn).unwrap_or_default();
-        fuzzy::rank(&names, input.trim(), 8)
-    }
+
 }
 
 fn render(f: &mut Frame, app: &App) {
@@ -543,10 +536,8 @@ pub fn run_main(cfg: &Config, paths: &Paths) -> Result<()> {
     let mut flow = Flow::Continue;
     while !matches!(flow, Flow::Quit | Flow::Exit(_)) {
         terminal.draw(|f| render(f, &app))?;
-        if event::poll(Duration::from_millis(150))? {
-            if let Event::Key(k) = event::read()? {
-                flow = app.key(k);
-            }
+        if event::poll(Duration::from_millis(150))? && let Event::Key(k) = event::read()? {
+            flow = app.key(k);
         }
     }
     execute!(out, LeaveAlternateScreen)?;
@@ -832,11 +823,9 @@ impl SetupApp {
                     }
                     return Flow::Continue;
                 }
-                if let DbMode::None = mode {
-                    if c == 'c' {
-                        *mode = DbMode::Path(String::new());
-                        *error = None;
-                    }
+                if let DbMode::None = mode && c == 'c' {
+                    *mode = DbMode::Path(String::new());
+                    *error = None;
                 }
                 if let DbMode::Path(t) = mode {
                     t.push(c);
@@ -940,10 +929,8 @@ pub fn run_setup(cfg: &Config, paths: &Paths) -> Result<()> {
     let mut flow = Flow::Continue;
     while !matches!(flow, Flow::Quit) {
         terminal.draw(|f| render_setup(f, &app))?;
-        if event::poll(Duration::from_millis(150))? {
-            if let Event::Key(k) = event::read()? {
-                flow = app.key(k);
-            }
+        if event::poll(Duration::from_millis(150))? && let Event::Key(k) = event::read()? {
+            flow = app.key(k);
         }
     }
     execute!(out, LeaveAlternateScreen)?;

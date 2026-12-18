@@ -16,9 +16,14 @@ static VEC_INIT: Once = Once::new();
 pub fn init_vec() {
     VEC_INIT.call_once(|| {
         unsafe {
-            rusqlite::ffi::sqlite3_auto_extension(Some(std::mem::transmute(
-                sqlite_vec::sqlite3_vec_init as *const (),
-            )));
+            // Mirrors the sqlite-vec rust docs: register the C init entrypoint
+            // as a global SQLite auto-extension (annotation per clippy).
+            let init: unsafe extern "C" fn(
+                *mut rusqlite::ffi::sqlite3,
+                *mut *mut i8,
+                *const rusqlite::ffi::sqlite3_api_routines,
+            ) -> i32 = std::mem::transmute(sqlite_vec::sqlite3_vec_init as *const ());
+            rusqlite::ffi::sqlite3_auto_extension(Some(init));
         }
     });
 }

@@ -158,8 +158,10 @@ mod tests {
         };
         let cfg = Config::default();
         assert_eq!(cfg.db_path(&paths), paths.data_dir.join("pat.db"));
-        let mut cfg2 = Config::default();
-        cfg2.db_path = Some(PathBuf::from("/tmp/custom/pat.db"));
+        let cfg2 = Config {
+            db_path: Some(PathBuf::from("/tmp/custom/pat.db")),
+            ..Default::default()
+        };
         assert_eq!(cfg2.db_path(&paths), PathBuf::from("/tmp/custom/pat.db"));
     }
 

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PAT — Personal Activity Tracker</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1>PAT</h1>
+    <div class="controls">
+      <label>From <input type="date" id="from"></label>
+      <label>To <input type="date" id="to"></label>
+      <button data-range="7">Last 7 days</button>
+      <button data-range="30">Last 30 days</button>
+      <button data-range="month">This month</button>
+      <input type="text" id="participant-filter" placeholder="Filter by participant…">
+    </div>
+  </header>
+  <main>
+    <section id="timeline-sec">
+      <h2>Daily timeline</h2>
+      <div id="timeline"></div>
+    </section>
+    <section id="breakdown-sec">
+      <h2>Category &amp; time breakdown</h2>
+      <div id="breakdown"></div>
+    </section>
+    <section id="collab-sec">
+      <h2>Collaborator insights</h2>
+      <div id="collaborators"></div>
+    </section>
+    <section id="search-sec">
+      <h2>Semantic search</h2>
+      <input id="search-q" type="text" placeholder="Search activity descriptions…">
+      <div id="search-results"></div>
+    </section>
+  </main>
+  <div id="editor" class="modal hidden">
+    <div class="modal-card">
+      <h2 id="editor-title">Edit activity</h2>
+      <label>Category <select id="ed-category"></select></label>
+      <label>Participants <input id="ed-participants" type="text"></label>
+      <label>Description <textarea id="ed-description" rows="3"></textarea></label>
+      <label>Start <input type="datetime-local" id="ed-start"></label>
+      <label>End <input type="datetime-local" id="ed-end"></label>
+      <div id="ed-error" class="error"></div>
+      <div class="modal-actions">
+        <button id="ed-save">Save</button>
+        <button id="ed-cancel">Cancel</button>
+      </div>
+    </div>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>

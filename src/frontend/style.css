@@ -1,0 +1,107 @@
+:root {
+  --bg: #10141c;
+  --panel: #181f2b;
+  --border: #2a3446;
+  --text: #e6ebf2;
+  --muted: #8b97a8;
+  --accent: #4f8ef7;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+header h1 { margin: 0; font-size: 20px; color: var(--accent); }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.controls label { color: var(--muted); font-size: 13px; display: flex; gap: 4px; align-items: center; }
+input, select, textarea, button {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 13px;
+}
+button { cursor: pointer; }
+button:hover { border-color: var(--accent); }
+main { padding: 20px; display: grid; gap: 24px; }
+section { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+h2 { margin: 0 0 12px; font-size: 15px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+
+/* timeline */
+.day-row { display: flex; align-items: stretch; gap: 10px; margin-bottom: 6px; }
+.day-label { width: 130px; flex-shrink: 0; font-size: 12px; color: var(--muted); padding-top: 6px; }
+.day-track {
+  position: relative;
+  flex: 1;
+  height: 34px;
+  background: repeating-linear-gradient(90deg, transparent 0, transparent calc(100%/24 - 1px), var(--border) calc(100%/24 - 1px), var(--border) calc(100%/24));
+  border-radius: 6px;
+  overflow: hidden;
+}
+.block {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  border-radius: 4px;
+  cursor: pointer;
+  min-width: 3px;
+  opacity: 0.9;
+}
+.block:hover { opacity: 1; outline: 1px solid #fff; }
+.block.active { background-image: repeating-linear-gradient(45deg, rgba(255,255,255,0.25) 0 6px, transparent 6px 12px); }
+.block.dimmed { opacity: 0.15; }
+.block.highlight { outline: 2px solid #fff; opacity: 1; }
+.leave { position: absolute; left: 8px; top: 7px; font-size: 11px; color: var(--muted); font-style: italic; }
+
+/* breakdown */
+.total { font-size: 18px; margin-bottom: 12px; }
+.bar-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.bar-label { width: 110px; flex-shrink: 0; font-size: 13px; }
+.bar { flex: 1; height: 16px; background: var(--bg); border-radius: 4px; overflow: hidden; }
+.bar-fill { height: 100%; border-radius: 4px; }
+.bar-val { width: 80px; flex-shrink: 0; font-size: 12px; color: var(--muted); text-align: right; }
+
+/* collaborators */
+.collab-row {
+  display: flex; justify-content: space-between;
+  padding: 8px 10px; margin-bottom: 4px;
+  background: var(--bg); border-radius: 6px; cursor: pointer;
+  font-size: 14px;
+}
+.collab-row:hover { outline: 1px solid var(--accent); }
+
+/* search */
+#search-q { width: 100%; margin-bottom: 12px; }
+.search-row {
+  display: flex; gap: 12px; align-items: baseline;
+  padding: 8px 10px; margin-bottom: 4px;
+  background: var(--bg); border-radius: 6px; cursor: pointer; font-size: 13px;
+}
+.search-row:hover { outline: 1px solid var(--accent); }
+.score { color: var(--accent); font-weight: 600; flex-shrink: 0; }
+.empty { color: var(--muted); font-style: italic; font-size: 13px; }
+
+/* modal */
+.modal { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: flex; align-items: center; justify-content: center; }
+.modal.hidden { display: none; }
+.modal-card {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+  padding: 20px; width: min(440px, 92vw);
+  display: flex; flex-direction: column; gap: 10px;
+}
+.modal-card label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.modal-card input, .modal-card select, .modal-card textarea { width: 100%; }
+.error { color: #f76e6e; font-size: 12px; min-height: 14px; }
+.modal-actions { display: flex; gap: 8px; justify-content: flex-end; }

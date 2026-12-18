@@ -69,6 +69,9 @@ async function loadDashboard() {
   });
   renderStats($("#dash-cards"), acts, stats);
   renderTimeline($("#dash-timeline"), acts, today, today, null);
+  renderNowPanel(acts);
+  renderTodaySummary(acts, stats);
+  renderTodayList(acts);
 }
 
 function renderStats(box, activities, stats) {
@@ -181,10 +184,197 @@ async function loadAnalytics() {
   renderAnalyticsTimeline();
   renderBreakdown(stats);
   renderCollab(collab);
+  renderAnalyticsSummary(stats, acts, state.from, state.to);
+  renderTrend(acts, state.from, state.to);
+  renderInsights(stats, acts);
 }
 
 function renderAnalyticsTimeline() {
   renderTimeline($("#timeline"), state.activities, state.from, state.to, state.participant || null);
+}
+
+// ---- dashboard: now panel / today summary / today list ----------------------
+function fmtHM(d) { return pad(d.getHours()) + ":" + pad(d.getMinutes()); }
+
+function renderNowPanel(acts) {
+  const box = $("#now-panel");
+  const now = new Date();
+  const pct = Math.round((now.getHours() * 60 + now.getMinutes()) / 1440 * 100);
+  const open = acts.find((a) => !a.end_time);
+  const ended = acts.find((a) => a.is_day_end);
+  let status;
+  if (open) {
+    const start = new Date(open.start_time);
+    status =
+      '<div class="now-status"><span class="pulse"></span><div>' +
+      '<div class="now-title">In progress · ' + escapeHtml(open.category) + "</div>" +
+      '<div class="now-sub">since ' + fmtHM(start) + " · running " + fmtDur((now - start) / 60000) + "</div>" +
+      "</div></div>";
+  } else if (ended && ended.end_time) {
+    status =
+      '<div class="now-status"><span class="status-check">✓</span><div>' +
+      '<div class="now-title">Day wrapped up</div>' +
+      '<div class="now-sub">ended at ' + fmtHM(new Date(ended.end_time)) + "</div>" +
+      "</div></div>";
+  } else if (acts.length) {
+    status =
+      '<div class="now-status"><span class="status-idle">◐</span><div>' +
+      '<div class="now-title">No active session</div>' +
+      '<div class="now-sub">day not ended yet</div>' +
+      "</div></div>";
+  } else {
+    status =
+      '<div class="now-status"><span class="status-idle">○</span><div>' +
+      '<div class="now-title">Nothing logged yet</div>' +
+      '<div class="now-sub">run <code>pat</code> to start today</div>' +
+      "</div></div>";
+  }
+  box.innerHTML =
+    status +
+    '<div class="day-progress"><div class="progress"><div class="progress-fill" style="width:' + pct + '%"></div></div>' +
+    '<div class="progress-label">' + pct + "% of the day elapsed</div></div>";
+}
+
+function renderTodaySummary(acts, stats) {
+  const box = $("#today-summary");
+  const chips = stats.by_category.map(
+    ([cat, mins]) =>
+      '<span class="cat-chip"><span class="dot" style="background:' + colorFor(cat) + '"></span>' +
+      escapeHtml(cat) + " · " + fmtDur(mins) + "</span>"
+  ).join("");
+  box.innerHTML =
+    '<div class="sum-rows">' +
+    '<div class="sum-row"><span class="sum-val">' + fmtDur(stats.total_minutes) + '</span><span class="sum-label">tracked today</span></div>' +
+    '<div class="sum-row"><span class="sum-val">' + acts.length + '</span><span class="sum-label">sessions</span></div>' +
+    "</div>" +
+    (chips ? '<div class="cat-chips">' + chips + "</div>" : '<div class="empty">No categories yet</div>');
+}
+
+function renderTodayList(acts) {
+  const box = $("#today-list");
+  if (!acts.length) {
+    box.innerHTML = '<div class="empty">Nothing logged today yet — run <code>pat</code> in your terminal.</div>';
+    return;
+  }
+  box.innerHTML = "";
+  for (const a of acts) {
+    const start = new Date(a.start_time);
+    const row = document.createElement("div");
+    row.className = "tl-row";
+    const timeStr = a.end_time ? fmtHM(start) + " – " + fmtHM(new Date(a.end_time)) : fmtHM(start) + " →";
+    const durStr = a.end_time ? fmtDur((new Date(a.end_time) - start) / 60000) : "running";
+    row.innerHTML =
+      '<span class="dot" style="background:' + colorFor(a.category) + '"></span>' +
+      '<span class="tl-cat">' + escapeHtml(a.category) + "</span>" +
+      '<span class="tl-time">' + timeStr + "</span>" +
+      '<span class="tl-desc">' + escapeHtml(a.description || (a.participants.length ? "with " + a.participants.join(", ") : "")) + "</span>" +
+      '<span class="tl-dur' + (a.end_time ? "" : " running") + '">' + durStr + "</span>";
+    row.title = "Click to edit";
+    row.addEventListener("click", () => openEditor(a));
+    box.appendChild(row);
+  }
+}
+
+// ---- analytics: summary strip / daily trend / insights -----------------------
+function dayMinutesMap(activities) {
+  const map = {};
+  for (const a of activities) {
+    if (!a.end_time) continue;
+    const day = ymd(new Date(a.start_time));
+    const mins = Math.round((new Date(a.end_time) - new Date(a.start_time)) / 60000);
+    map[day] = (map[day] || 0) + Math.max(mins, 0);
+  }
+  return map;
+}
+
+function cardHtml(c) {
+  return '<div class="stat-card" style="--card-accent:' + c.accent + '">' +
+    '<div class="stat-value' + (c.small ? " small" : "") + '">' + escapeHtml(String(c.value)) + "</div>" +
+    '<div class="stat-label">' + c.label + "</div></div>";
+}
+
+function renderAnalyticsSummary(stats, activities, from, to) {
+  const box = $("#analytics-summary");
+  const dayCount = Math.max(1, Math.round((new Date(to) - new Date(from)) / 86400000) + 1);
+  const map = dayMinutesMap(activities);
+  let busiestDay = null, busiestMins = 0;
+  for (const [day, mins] of Object.entries(map)) {
+    if (mins > busiestMins) { busiestMins = mins; busiestDay = day; }
+  }
+  const busiest = busiestDay
+    ? new Date(busiestDay + "T00:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) + " · " + fmtDur(busiestMins)
+    : "—";
+  box.innerHTML = [
+    { value: fmtDur(stats.total_minutes), label: "total time", accent: "#4f8ef7" },
+    { value: fmtDur(stats.total_minutes / dayCount), label: "daily average", accent: "#4dc3e8" },
+    { value: busiest, label: "busiest day", accent: "#e8b84d", small: true },
+    { value: activities.length, label: "activities", accent: "#b07ce8" },
+  ].map(cardHtml).join("");
+}
+
+function renderTrend(activities, from, to) {
+  const box = $("#trend");
+  box.innerHTML = "";
+  const map = dayMinutesMap(activities);
+  const max = Math.max(1, ...Object.values(map));
+  const fromD = new Date(from + "T00:00:00"), toD = new Date(to + "T00:00:00");
+  const days = Math.round((toD - fromD) / 86400000) + 1;
+  const labelEvery = days > 14 ? 5 : days > 7 ? 2 : 1;
+  const wrap = document.createElement("div");
+  wrap.className = "trend";
+  let i = 0;
+  for (let d = new Date(fromD); d <= toD; d.setDate(d.getDate() + 1), i++) {
+    const key = ymd(d);
+    const mins = map[key] || 0;
+    const col = document.createElement("div");
+    col.className = "trend-col";
+    const bar = document.createElement("div");
+    bar.className = "trend-bar" + (mins ? "" : " zero") + (key === ymd(new Date()) ? " today" : "");
+    bar.style.height = mins ? Math.max((mins / max) * 100, 4) + "%" : "3px";
+    bar.title = d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) + " · " + (mins ? fmtDur(mins) : "leave");
+    col.appendChild(bar);
+    const lab = document.createElement("span");
+    lab.className = "trend-label";
+    lab.textContent = i % labelEvery === 0 ? String(d.getDate()) : "";
+    col.appendChild(lab);
+    wrap.appendChild(col);
+  }
+  box.appendChild(wrap);
+}
+
+function renderInsights(stats, activities) {
+  const box = $("#insights");
+  const items = [];
+  const closed = activities.filter((a) => a.end_time);
+  if (stats.by_category.length && stats.total_minutes) {
+    const sorted = [...stats.by_category].sort((a, b) => b[1] - a[1]);
+    const [cat, mins] = sorted[0];
+    const pct = Math.round((mins / stats.total_minutes) * 100);
+    items.push({ icon: "▰", color: colorFor(cat), text: "<b>" + escapeHtml(cat) + "</b> leads with " + pct + "% of your time (" + fmtDur(mins) + ")" });
+  }
+  if (closed.length) {
+    let longest = closed[0];
+    for (const a of closed) {
+      if (new Date(a.end_time) - new Date(a.start_time) > new Date(longest.end_time) - new Date(longest.start_time)) longest = a;
+    }
+    const dur = (new Date(longest.end_time) - new Date(longest.start_time)) / 60000;
+    items.push({ icon: "⬈", color: "var(--accent)", text: "Longest session: <b>" + escapeHtml(longest.category) + "</b> — " + fmtDur(dur) + " on " + new Date(longest.start_time).toLocaleDateString(undefined, { month: "short", day: "numeric" }) });
+    items.push({ icon: "◷", color: "var(--success)", text: "Average session: <b>" + fmtDur(stats.total_minutes / closed.length) + "</b> across " + closed.length + " sessions" });
+  }
+  const map = dayMinutesMap(activities);
+  let bd = null, bm = 0;
+  for (const [day, mins] of Object.entries(map)) if (mins > bm) { bm = mins; bd = day; }
+  if (bd) {
+    items.push({ icon: "★", color: "var(--warn)", text: "Busiest day: <b>" + new Date(bd + "T00:00:00").toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" }) + "</b> — " + fmtDur(bm) });
+  }
+  if (!items.length) {
+    box.innerHTML = '<div class="empty">Not enough data yet — log some activities and check back.</div>';
+    return;
+  }
+  box.innerHTML = items.map(
+    (it) =>
+      '<div class="insight-row" style="--insight-color:' + it.color + '"><span class="insight-icon">' + it.icon + "</span><span>" + it.text + "</span></div>"
+  ).join("");
 }
 
 // ---- spec §6.2: breakdown (stacked bar + legend) ------------------------------------
@@ -414,6 +604,10 @@ function init() {
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !$("#editor").classList.contains("hidden")) closeEditor();
   });
+  // Keep the dashboard's "now" panel and running durations fresh.
+  setInterval(() => {
+    if (state.view === "dashboard") loadDashboard();
+  }, 60000);
   // Deep-linkable pages: #dashboard / #analytics / #search
   const initial = location.hash.replace("#", "");
   showView(VIEWS.includes(initial) ? initial : "dashboard", false);

@@ -484,8 +484,148 @@ button.primary:hover { filter: brightness(1.12); }
   width: min(680px, 100%);
   padding: 13px 16px;
   font-size: 15px;
-  border-radius: 10px;
+  border-radius: 999px;
   margin-bottom: 0;
 }
 #search-results { width: min(760px, 100%); }
 .search-hint { color: var(--faint); font-size: 13px; }
+
+/* ---------- dashboard extras ---------- */
+.now-status {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+}
+.now-status .pulse {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--success);
+  flex-shrink: 0;
+  animation: pulse 2s ease-out infinite;
+}
+@keyframes pulse {
+  0% { box-shadow: 0 0 0 0 rgba(91, 201, 140, 0.45); }
+  70% { box-shadow: 0 0 0 9px rgba(91, 201, 140, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(91, 201, 140, 0); }
+}
+.status-check { color: var(--success); font-weight: 700; flex-shrink: 0; }
+.status-idle { color: var(--muted); flex-shrink: 0; }
+.now-title { font-size: 14px; font-weight: 700; }
+.now-sub { font-size: 12px; color: var(--muted); }
+.now-status code { background: var(--bg); padding: 1px 6px; border-radius: 4px; font-size: 12px; }
+.day-progress { margin-top: 14px; }
+.progress {
+  height: 8px;
+  background: var(--bg);
+  border-radius: 4px;
+  overflow: hidden;
+  border: 1px solid var(--border-soft);
+}
+.progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent), #4dc3e8);
+  border-radius: 4px;
+}
+.progress-label { font-size: 11px; color: var(--faint); margin-top: 6px; }
+
+.sum-rows { display: flex; gap: 26px; margin-bottom: 12px; }
+.sum-row { display: flex; flex-direction: column; }
+.sum-val { font-size: 20px; font-weight: 700; }
+.sum-label {
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+}
+.cat-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.cat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--panel-2);
+  border: 1px solid var(--border-soft);
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+.tl-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  margin-bottom: 6px;
+  background: var(--panel-2);
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+.tl-row:hover { border-color: var(--accent); }
+.tl-cat { font-weight: 600; width: 90px; flex-shrink: 0; }
+.tl-time { color: var(--muted); font-size: 12px; width: 110px; flex-shrink: 0; white-space: nowrap; }
+.tl-desc {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 13px;
+}
+.tl-dur {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--bg);
+  border: 1px solid var(--border-soft);
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+.tl-dur.running { color: var(--success); border-color: rgba(91, 201, 140, 0.4); }
+
+/* ---------- analytics extras ---------- */
+.stat-value.small { font-size: 15px; line-height: 1.35; }
+.trend {
+  display: flex;
+  gap: 4px;
+  align-items: flex-end;
+  height: 140px;
+  padding-top: 6px;
+}
+.trend-col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 5px;
+  height: 100%;
+}
+.trend-bar {
+  width: 100%;
+  max-width: 30px;
+  border-radius: 4px 4px 2px 2px;
+  background: linear-gradient(180deg, #4dc3e8, var(--accent));
+  min-height: 3px;
+}
+.trend-bar.zero { background: var(--border-soft); }
+.trend-bar.today { outline: 2px solid var(--accent); outline-offset: 1px; }
+.trend-label { font-size: 9px; color: var(--faint); height: 12px; }
+.insight-row {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  padding: 10px 12px;
+  margin-bottom: 6px;
+  background: var(--panel-2);
+  border-left: 3px solid var(--insight-color, var(--accent));
+  border-radius: 8px;
+  font-size: 13px;
+}
+.insight-icon { color: var(--insight-color, var(--accent)); flex-shrink: 0; }

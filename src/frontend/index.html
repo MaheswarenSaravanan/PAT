@@ -26,6 +26,16 @@
         <span class="sec-note" id="today-note"></span>
       </div>
       <div class="cards" id="dash-cards" aria-label="Today summary"></div>
+      <div class="two-col">
+        <section id="now-sec">
+          <h2>Right now</h2>
+          <div id="now-panel"></div>
+        </section>
+        <section id="today-summary-sec">
+          <h2>Today so far</h2>
+          <div id="today-summary"></div>
+        </section>
+      </div>
       <section id="dash-timeline-sec">
         <div class="sec-head">
           <h2>Timeline</h2>
@@ -33,6 +43,10 @@
         </div>
         <div class="axis" id="dash-axis"></div>
         <div id="dash-timeline"></div>
+      </section>
+      <section id="today-list-sec">
+        <h2>Today's activities</h2>
+        <div id="today-list"></div>
       </section>
     </div>
 
@@ -51,6 +65,7 @@
           <span id="filter-chip" class="chip hidden" title="Click to clear the filter"></span>
         </div>
       </div>
+      <div class="cards" id="analytics-summary" aria-label="Range summary"></div>
       <section id="timeline-sec">
         <div class="sec-head">
           <h2>Daily timeline</h2>
@@ -59,6 +74,16 @@
         <div class="axis" id="axis"></div>
         <div id="timeline"></div>
       </section>
+      <div class="two-col">
+        <section id="trend-sec">
+          <h2>Daily trend</h2>
+          <div id="trend"></div>
+        </section>
+        <section id="insights-sec">
+          <h2>Insights</h2>
+          <div id="insights"></div>
+        </section>
+      </div>
       <div class="two-col">
         <section id="breakdown-sec">
           <h2>Category &amp; time breakdown</h2>
@@ -73,8 +98,8 @@
 
     <!-- Page 3 · semantic search: bar centered while idle; bar+results centered as one block once results arrive -->
     <div class="view" id="view-search">
-      <input id="search-q" type="text" placeholder="Search activity descriptions — e.g. “login bug”…">
-      <div class="search-hint" id="search-hint">Results appear here — try “login bug” or “workout session”</div>
+      <input id="search-q" type="text" placeholder="Search activity descriptions">
+      <div class="search-hint" id="search-hint">Type to search your activity history</div>
       <div id="search-results"></div>
     </div>
   </main>

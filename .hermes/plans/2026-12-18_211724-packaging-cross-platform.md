@@ -250,15 +250,19 @@ jobs:
         with:
           path: assets
           merge-multiple: true
-      - name: Checksums
-        working-directory: assets
+      - name: Flatten + checksums
         run: |
-          sha256sum *.zip *.tar.gz *.deb *.rpm 2>/dev/null > sha256sums.txt || sha256sum * > sha256sums.txt
+          # merge-multiple preserves artifact directory structure (the .deb
+          # arrives under assets/debian/), so flatten before checksumming.
+          mkdir flat
+          find assets -type f -exec mv -t flat {} +
+          cd flat
+          sha256sum $(find . -maxdepth 1 -type f ! -name sha256sums.txt -printf '%f\n') > sha256sums.txt
           cat sha256sums.txt
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
-          files: assets/*
+          files: flat/*
           generate_release_notes: true
           fail_on_unmatched_files: true
 ```

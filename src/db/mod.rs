@@ -8,6 +8,7 @@ use anyhow::{Context, Result};
 use rusqlite::Connection;
 
 pub mod activities;
+pub mod items;
 
 static VEC_INIT: Once = Once::new();
 

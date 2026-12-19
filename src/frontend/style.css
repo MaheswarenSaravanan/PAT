@@ -23,13 +23,23 @@
   --accent-soft: rgba(79, 70, 229, 0.10);
   --on-accent: #ffffff;
   --success: #047857; /* WCAG: 5.5:1 on surface (emerald-700) */
-  --warn: #b45309;
+  --warn: #a54b07; /* WCAG: 5.1:1 on surface-2, 5.8:1 on surface */
   --danger: #dc2626;
 
   --radius: 14px;
   --radius-lg: 18px;
   --shadow: 0 1px 2px rgba(28, 26, 46, 0.06);
   --shadow-lg: 0 16px 40px rgba(28, 26, 46, 0.16);
+  /* 3D raised tiles — light from top-left: directional drop shadow plus a
+     bottom-right edge shade; containers carry no border */
+  --tile-shadow:
+    inset -1px -1px 1px rgba(30, 27, 50, 0.05),
+    6px 8px 18px rgba(30, 27, 50, 0.10),
+    2px 3px 6px rgba(30, 27, 50, 0.06);
+  --tile-shadow-lift:
+    inset -1px -1px 1px rgba(30, 27, 50, 0.04),
+    10px 14px 28px rgba(30, 27, 50, 0.16),
+    3px 5px 10px rgba(30, 27, 50, 0.08);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -55,6 +65,17 @@
 
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
     --shadow-lg: 0 16px 44px rgba(0, 0, 0, 0.55);
+    /* 3D raised tiles — top-left bevel highlight + bottom-right shade + drop */
+    --tile-shadow:
+      inset 1px 1px 0 rgba(255, 255, 255, 0.06),
+      inset -1px -1px 1px rgba(0, 0, 0, 0.30),
+      6px 8px 18px rgba(0, 0, 0, 0.45),
+      2px 3px 6px rgba(0, 0, 0, 0.30);
+    --tile-shadow-lift:
+      inset 1px 1px 0 rgba(255, 255, 255, 0.08),
+      inset -1px -1px 1px rgba(0, 0, 0, 0.30),
+      10px 14px 28px rgba(0, 0, 0, 0.55),
+      3px 5px 10px rgba(0, 0, 0, 0.35);
   }
 }
 
@@ -152,10 +173,10 @@ main {
 }
 section {
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: none;
   border-radius: var(--radius);
   padding: 22px;
-  box-shadow: var(--shadow);
+  box-shadow: var(--tile-shadow);
 }
 h2 {
   margin: 0 0 14px;
@@ -247,10 +268,10 @@ button:active { transform: translateY(1px); }
 /* analytics controls bar */
 .view > .controls {
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: none;
   border-radius: var(--radius-lg);
   padding: 16px 18px;
-  box-shadow: var(--shadow);
+  box-shadow: var(--tile-shadow);
 }
 
 /* ---------- bento stat cards ---------- */
@@ -266,16 +287,15 @@ button:active { transform: translateY(1px); }
 .stat-card {
   background: var(--surface); /* fallback where color-mix unsupported */
   background: color-mix(in srgb, var(--card-accent, var(--accent)) 7%, var(--surface));
-  border: 1px solid var(--border);
-  border: 1px solid color-mix(in srgb, var(--card-accent, var(--accent)) 26%, var(--border));
+  border: none;
   border-radius: var(--radius-lg);
   padding: 18px 20px;
-  box-shadow: var(--shadow);
+  box-shadow: var(--tile-shadow);
   transition: transform 0.15s, box-shadow 0.15s;
 }
 .stat-card:hover {
   transform: translateY(-1px);
-  box-shadow: 0 6px 18px rgba(28, 26, 46, 0.10);
+  box-shadow: var(--tile-shadow-lift);
 }
 .stat-value {
   font-size: 32px;
@@ -738,11 +758,11 @@ button:active { transform: translateY(1px); }
 }
 .modal-card {
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: none;
   border-radius: var(--radius-lg);
   padding: 26px;
   width: min(500px, 92vw);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--tile-shadow), var(--shadow-lg);
   display: flex;
   flex-direction: column;
   gap: 15px;

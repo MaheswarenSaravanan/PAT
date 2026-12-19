@@ -118,7 +118,12 @@ description = "morning sync"       # optional default description
   participant filter dims/highlights blocks.
 - **Category & time breakdown** — total hours + per-category bars for the selected range.
 - **Collaborator insights** — time per participant, ranked; click to filter.
-- **Semantic search** — local embeddings (sqlite-vec + fastembed), results ranked by similarity.
+- **Todo & Notes** — web-only pages: todos log their add time and completion time
+  (completing stamps `completed_at`, reopening clears it); notes support inline editing.
+  Both are covered by semantic search. REST: `GET/POST /api/todos`, `PATCH/DELETE /api/todos/{id}`,
+  `GET/POST /api/notes`, `PUT/DELETE /api/notes/{id}`.
+- **Semantic search** — local embeddings (sqlite-vec + fastembed) over activity descriptions,
+  todos, and notes; results tagged by kind and ranked by similarity.
 - **Activity editor** — click any block/result to edit fields independently (no cascading).
 
 Descriptions are embedded lazily by a background worker in the server process (30 s cycle),
@@ -136,7 +141,7 @@ keeping CLI startup instant.
 ## Development
 
 ```bash
-cargo test                      # 45 tests: CLI parse, config, db rules, fuzzy, API, TUI helpers
+cargo test                      # 56 tests: CLI parse, config, db rules, items, fuzzy, API, TUI helpers
 cargo test embedding -- --ignored   # embedding model smoke test (downloads model first time)
 cargo clippy --all-targets     # clean
 ```

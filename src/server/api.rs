@@ -35,7 +35,12 @@ pub fn router(state: Arc<AppState>) -> Router {
 fn asset(path: &'static str, mime: &'static str) -> Response {
     match Assets::get(path) {
         Some(f) => (
-            [(header::CONTENT_TYPE, mime)],
+            [
+                (header::CONTENT_TYPE, mime),
+                // Local-first app: assets are tiny and change with every binary
+                // update, so never let a browser serve a stale cached copy.
+                (header::CACHE_CONTROL, "no-store"),
+            ],
             f.data.into_owned(),
         )
             .into_response(),
@@ -50,10 +55,14 @@ async fn js_asset() -> Response {
     asset("app.js", "application/javascript")
 }
 
-async fn index() -> impl IntoResponse {
+async fn index() -> Response {
     match Assets::get("index.html") {
-        Some(f) => Html(String::from_utf8_lossy(&f.data).to_string()),
-        None => Html("<h1>PAT dashboard assets missing</h1>".to_string()),
+        Some(f) => (
+            [(header::CACHE_CONTROL, "no-store")],
+            Html(String::from_utf8_lossy(&f.data).to_string()),
+        )
+            .into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
     }
 }
 

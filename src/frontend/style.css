@@ -683,9 +683,13 @@ button:active { transform: translateY(1px); }
   font-size: 16px;
   border-radius: 999px;
   margin-bottom: 0;
-  box-shadow: var(--shadow);
+  /* hero search pill — same 3D raised-tile treatment as the sections */
+  border: none;
+  box-shadow: var(--tile-shadow);
 }
-#search-q:focus { box-shadow: 0 0 0 4px var(--accent-soft); }
+#search-q:focus {
+  box-shadow: var(--tile-shadow), 0 0 0 4px var(--accent-soft);
+}
 #search-results { width: min(760px, 100%); }
 .search-hint { color: var(--faint); font-size: 13px; }
 .search-head {

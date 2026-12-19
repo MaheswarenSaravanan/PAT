@@ -16,13 +16,13 @@
   /* text (ink) */
   --text: #1c1a2e;
   --muted: #64607e;
-  --faint: #9a95b5;
+  --faint: #676284; /* WCAG: 5.7:1 on surface, 5.0:1 on surface-2 */
 
   /* brand + semantic */
   --accent: #4f46e5;
   --accent-soft: rgba(79, 70, 229, 0.10);
   --on-accent: #ffffff;
-  --success: #059669;
+  --success: #047857; /* WCAG: 5.5:1 on surface (emerald-700) */
   --warn: #b45309;
   --danger: #dc2626;
 
@@ -44,7 +44,7 @@
 
     --text: #eceaf6;
     --muted: #9b96b0;
-    --faint: #67627d;
+    --faint: #8b86a3; /* WCAG: 5.2:1 on surface, 4.9:1 on surface-2 */
 
     --accent: #818cf8;
     --accent-soft: rgba(129, 140, 248, 0.14);
@@ -71,6 +71,11 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+::selection {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
 /* ---------- left rail ---------- */
 header {
   position: fixed;
@@ -94,6 +99,14 @@ header {
 }
 .brand-dot { color: var(--accent); }
 .brand-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+/* rail footer tagline (desktop only) */
+header::after {
+  content: "local-first · single binary";
+  margin-top: auto;
+  padding: 0 10px;
+  font-size: 11px;
+  color: var(--faint);
+}
 
 /* vertical nav with per-page descriptions */
 .tabs {
@@ -307,12 +320,19 @@ button:active { transform: translateY(1px); }
   margin-left: 6px;
   padding: 2px 8px;
   border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--accent);
+  /* amber highlight — complementary pop against the indigo chrome */
+  background: var(--surface-2);
+  background: color-mix(in srgb, var(--warn) 13%, var(--surface));
+  border: 1px solid transparent;
+  border-color: color-mix(in srgb, var(--warn) 28%, transparent);
+  color: var(--warn);
   font-size: 10px;
   font-weight: 700;
 }
 .day-row.is-today .day-label { color: var(--accent); }
+.day-row.is-today .day-track {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+}
 .day-row.is-leave .day-label { color: var(--faint); }
 .day-track {
   position: relative;
@@ -346,7 +366,9 @@ button:active { transform: translateY(1px); }
   font-size: 10px;
   font-weight: 700;
   color: #fff;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  /* heavier shadow keeps labels legible on every category hue
+     (yellow/lime/cyan are low-contrast against white) */
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65), 0 0 2px rgba(0, 0, 0, 0.4);
   padding-left: 7px;
   white-space: nowrap;
 }
@@ -781,6 +803,7 @@ button.primary:hover { filter: brightness(1.08); border-color: var(--accent); }
     border-bottom: 1px solid var(--border);
   }
   .brand { padding: 0; }
+  header::after { display: none; }
   .tabs { flex-direction: row; margin-left: auto; }
   .tab { padding: 8px 12px; }
   .tab-sub { display: none; }

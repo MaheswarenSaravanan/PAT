@@ -182,12 +182,12 @@ mod tests {
     fn worker_and_search_cover_all_three_kinds() {
         crate::db::init_vec();
         let mut conn = rusqlite::Connection::open_in_memory().unwrap();
-        crate::db::migrate(&mut conn).unwrap();
+        crate::db::migrate(&conn).unwrap();
         let now = chrono::Local::now();
         let t: chrono::DateTime<chrono::Local> = chrono::Utc::now().into();
-        crate::db::activities::insert_activity(&mut conn, "work", "", Some("refactor the billing module"), t).unwrap();
-        items::create_todo(&mut conn, "refactor the billing module", now).unwrap();
-        items::create_note(&mut conn, "billing module refactor ideas", now).unwrap();
+        crate::db::activities::insert_activity(&conn, "work", "", Some("refactor the billing module"), t).unwrap();
+        items::create_todo(&conn, "refactor the billing module", now).unwrap();
+        items::create_note(&conn, "billing module refactor ideas", now).unwrap();
         let n = process_pending(&mut conn).unwrap();
         assert_eq!(n, 3, "worker must process all three kinds");
         let hits = search_all(&conn, "refactor billing", 10).unwrap();

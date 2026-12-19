@@ -1,11 +1,11 @@
 "use strict";
-// PAT dashboard — 3 pages: today's dashboard / analytics / semantic search.
+// PAT dashboard — 5 pages: today's dashboard / analytics / todo / notes / semantic search.
 // Color palette + hash mirror the TUI theme (src/tui/mod.rs `mod theme`).
 const $ = (s) => document.querySelector(s);
 
 const PALETTE = ["#4f8ef7", "#f76e6e", "#5bc98c", "#e8b84d", "#b07ce8", "#4dc3e8", "#e87cb0", "#8ce84d"];
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const VIEWS = ["dashboard", "analytics", "search"];
+const VIEWS = ["dashboard", "analytics", "todo", "notes", "search"];
 
 const state = {
   view: "dashboard",
@@ -53,6 +53,8 @@ function showView(name, pushHash = true) {
   if (pushHash && location.hash !== "#" + name) location.hash = "#" + name;
   if (name === "dashboard") loadDashboard();
   else if (name === "analytics") loadAnalytics();
+  else if (name === "todo") loadTodos();
+  else if (name === "notes") loadNotes();
   else $("#search-q").focus();
 }
 
@@ -275,6 +277,157 @@ function renderTodayList(acts) {
   }
 }
 
+// ---- page · todo ----------------------------------------------------------------
+function fmtDateTime(iso) {
+  return new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+async function loadTodos() {
+  const todos = await fetch("/api/todos").then((r) => r.json());
+  const box = $("#todo-list");
+  if (!Array.isArray(todos) || !todos.length) {
+    box.innerHTML = '<div class="empty">No todos yet — add your first one above.</div>';
+    return;
+  }
+  box.innerHTML = "";
+  for (const t of todos) {
+    const row = document.createElement("div");
+    row.className = "todo-row" + (t.completed_at ? " done" : "");
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = !!t.completed_at;
+    cb.title = t.completed_at ? "Reopen" : "Mark complete";
+    cb.addEventListener("change", () => toggleTodo(t.id, cb.checked));
+    const main = document.createElement("div");
+    main.className = "todo-main";
+    const meta = t.completed_at
+      ? "added " + fmtDateTime(t.created_at) + " · completed " + fmtDateTime(t.completed_at) +
+        " (took " + fmtDur((new Date(t.completed_at) - new Date(t.created_at)) / 60000) + ")"
+      : "added " + fmtDateTime(t.created_at);
+    main.innerHTML =
+      '<div class="todo-text">' + escapeHtml(t.content) + "</div>" +
+      '<div class="todo-meta">' + meta + "</div>";
+    const del = document.createElement("button");
+    del.className = "icon-btn";
+    del.textContent = "×";
+    del.title = "Delete todo";
+    del.addEventListener("click", () => deleteTodo(t.id));
+    row.appendChild(cb);
+    row.appendChild(main);
+    row.appendChild(del);
+    box.appendChild(row);
+  }
+}
+
+async function onAddTodo(e) {
+  e.preventDefault();
+  const input = $("#todo-input");
+  const content = input.value.trim();
+  if (!content) return;
+  await fetch("/api/todos", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ content }),
+  });
+  input.value = "";
+  loadTodos();
+}
+async function toggleTodo(id, completed) {
+  await fetch("/api/todos/" + id, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ completed }),
+  });
+  loadTodos();
+}
+async function deleteTodo(id) {
+  await fetch("/api/todos/" + id, { method: "DELETE" });
+  loadTodos();
+}
+
+// ---- page · notes ------------------------------------------------------------------
+async function loadNotes() {
+  const notes = await fetch("/api/notes").then((r) => r.json());
+  const box = $("#notes-list");
+  if (!Array.isArray(notes) || !notes.length) {
+    box.innerHTML = '<div class="empty">No notes yet — write your first one above.</div>';
+    return;
+  }
+  box.innerHTML = "";
+  for (const n of notes) {
+    const row = document.createElement("div");
+    row.className = "note-row";
+    const main = document.createElement("div");
+    main.className = "note-main";
+    const body = document.createElement("div");
+    body.className = "note-body";
+    body.textContent = n.content;
+    const meta = document.createElement("div");
+    meta.className = "note-meta";
+    meta.textContent = "added " + fmtDateTime(n.created_at) + (n.updated_at ? " · edited " + fmtDateTime(n.updated_at) : "");
+    main.appendChild(body);
+    main.appendChild(meta);
+    const actions = document.createElement("div");
+    actions.className = "note-actions";
+    const editBtn = document.createElement("button");
+    editBtn.className = "icon-btn";
+    editBtn.textContent = "✎";
+    editBtn.title = "Edit note";
+    editBtn.addEventListener("click", () => startNoteEdit(row, n));
+    const delBtn = document.createElement("button");
+    delBtn.className = "icon-btn";
+    delBtn.textContent = "×";
+    delBtn.title = "Delete note";
+    delBtn.addEventListener("click", () => deleteNote(n.id));
+    actions.appendChild(editBtn);
+    actions.appendChild(delBtn);
+    row.appendChild(main);
+    row.appendChild(actions);
+    box.appendChild(row);
+  }
+}
+
+function startNoteEdit(row, n) {
+  const body = row.querySelector(".note-body");
+  const ta = document.createElement("textarea");
+  ta.className = "note-edit";
+  ta.rows = 3;
+  ta.value = n.content;
+  const save = document.createElement("button");
+  save.className = "primary";
+  save.textContent = "Save";
+  save.addEventListener("click", async () => {
+    const content = ta.value.trim();
+    if (!content) return;
+    await fetch("/api/notes/" + n.id, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content }),
+    });
+    loadNotes();
+  });
+  body.replaceWith(ta);
+  row.querySelector(".note-actions").replaceChildren(save);
+}
+
+async function onAddNote(e) {
+  e.preventDefault();
+  const input = $("#note-input");
+  const content = input.value.trim();
+  if (!content) return;
+  await fetch("/api/notes", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ content }),
+  });
+  input.value = "";
+  loadNotes();
+}
+async function deleteNote(id) {
+  await fetch("/api/notes/" + id, { method: "DELETE" });
+  loadNotes();
+}
+
 // ---- analytics: summary strip / daily trend / insights -----------------------
 function dayMinutesMap(activities) {
   const map = {};
@@ -485,26 +638,51 @@ function renderSearch(results) {
   const box = $("#search-results");
   box.innerHTML = "";
   if (!results.length) {
-    box.innerHTML = '<div class="empty">No matches — descriptions may still be embedding (worker runs every 30s).</div>';
+    box.innerHTML = '<div class="empty">No matches — items may still be embedding (worker runs every 30s).</div>';
     return;
   }
   // Column header so every value has its own labeled column.
   const head = document.createElement("div");
   head.className = "search-head";
-  head.innerHTML = "<span>Score</span><span>Category</span><span>Description</span><span>When</span><span>With</span>";
+  head.innerHTML = "<span>Score</span><span>Kind</span><span>Content</span><span>When</span><span>Detail</span>";
   box.appendChild(head);
   for (const r of results) {
-    const a = r.activity;
+    let kindLabel, kindColor, content, when, detail, onClick;
+    if (r.kind === "todo" && r.todo) {
+      const t = r.todo;
+      kindLabel = "Todo";
+      kindColor = "var(--accent)";
+      content = t.content;
+      when = fmtDateTime(t.created_at);
+      detail = t.completed_at ? "done " + fmtDateTime(t.completed_at) : "open";
+      onClick = () => showView("todo");
+    } else if (r.kind === "note" && r.note) {
+      const n = r.note;
+      kindLabel = "Note";
+      kindColor = "#b07ce8";
+      content = n.content;
+      when = fmtDateTime(n.created_at);
+      detail = n.updated_at ? "edited" : "—";
+      onClick = () => showView("notes");
+    } else {
+      const a = r.activity;
+      kindLabel = escapeHtml(a.category);
+      kindColor = colorFor(a.category);
+      content = a.description || "(no description)";
+      when = new Date(a.start_time).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+      detail = a.participants.length ? escapeHtml(a.participants.join(", ")) : "—";
+      onClick = () => openEditor(a);
+    }
     const row = document.createElement("div");
     row.className = "search-row";
+    // Reuse the existing cell-cat class so no CSS changes are needed.
     row.innerHTML =
       '<span class="score-pill ' + scoreClass(r.score) + '">' + r.score.toFixed(2) + "</span>" +
-      '<span class="cell-cat"><span class="dot" style="background:' + colorFor(a.category) + '"></span>' + escapeHtml(a.category) + "</span>" +
-      '<span class="cell-desc">' + escapeHtml(a.description || "(no description)") + "</span>" +
-      '<span class="cell-when">' + new Date(a.start_time).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) + "</span>" +
-      '<span class="cell-with">' + (a.participants.length ? escapeHtml(a.participants.join(", ")) : "—") + "</span>";
-    row.title = "Click to edit this activity";
-    row.addEventListener("click", () => openEditor(a));
+      '<span class="cell-cat"><span class="dot" style="background:' + kindColor + '"></span>' + kindLabel + "</span>" +
+      '<span class="cell-desc">' + escapeHtml(content) + "</span>" +
+      '<span class="cell-when">' + when + "</span>" +
+      '<span class="cell-with">' + detail + "</span>";
+    row.addEventListener("click", onClick);
     box.appendChild(row);
   }
 }
@@ -598,6 +776,8 @@ function init() {
   });
   $("#filter-chip").addEventListener("click", clearParticipantFilter);
   $("#search-q").addEventListener("input", onSearchInput);
+  $("#todo-form").addEventListener("submit", onAddTodo);
+  $("#note-form").addEventListener("submit", onAddNote);
   $("#ed-save").addEventListener("click", saveEditor);
   $("#ed-cancel").addEventListener("click", closeEditor);
   $("#editor").addEventListener("click", (e) => { if (e.target.id === "editor") closeEditor(); });

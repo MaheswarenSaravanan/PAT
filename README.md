@@ -107,7 +107,7 @@ JS/CSS/HTML, no build step, no external requests).
 
 Local embeddings (all-MiniLM-L6-v2, 384-dim) stored in SQLite via `sqlite-vec`, cosine-similarity
 search across **activities, todos, and notes** in one ranked result list. The ~80 MB model
-downloads once on first use and is then fully offline. See [Semantic search](#semantic-search).
+downloads once on first use and is then fully offline.
 
 ## Core model
 

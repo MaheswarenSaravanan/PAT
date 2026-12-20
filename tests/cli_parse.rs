@@ -1,5 +1,6 @@
 // spec §2: CLI & subcommand architecture — `pat`, `pat setup`,
-// `pat server start [--port <PORT>]` (default 3000), `pat server stop`.
+// `pat server start [--port <PORT>]` (default: config.toml `port`),
+// `pat server stop`.
 use clap::Parser;
 use pat::cli::{Cli, Command, ServerAction};
 
@@ -20,7 +21,8 @@ fn server_start_defaults_and_port() {
     let c = Cli::try_parse_from(["pat", "server", "start"]).unwrap();
     match c.command {
         Some(Command::Server { action: ServerAction::Start { port, no_browser } }) => {
-            assert_eq!(port, 3000);
+            // no flag → None; main.rs resolves it via config.toml `port`
+            assert_eq!(port, None);
             assert!(!no_browser);
         }
         _ => panic!("wrong parse"),
@@ -28,7 +30,7 @@ fn server_start_defaults_and_port() {
     let c = Cli::try_parse_from(["pat", "server", "start", "--port", "8080", "--no-browser"]).unwrap();
     match c.command {
         Some(Command::Server { action: ServerAction::Start { port, no_browser } }) => {
-            assert_eq!(port, 8080);
+            assert_eq!(port, Some(8080));
             assert!(no_browser);
         }
         _ => panic!("wrong parse"),

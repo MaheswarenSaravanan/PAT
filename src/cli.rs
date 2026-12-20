@@ -22,9 +22,9 @@ pub enum Command {
 pub enum ServerAction {
     /// Start the dashboard as a detached background process
     Start {
-        /// Port to serve on
-        #[arg(long, default_value_t = 3000)]
-        port: u16,
+        /// Port to serve on (default: `port` from config.toml, else 3000)
+        #[arg(long)]
+        port: Option<u16>,
         /// Print the URL but do not open the default browser
         #[arg(long)]
         no_browser: bool,

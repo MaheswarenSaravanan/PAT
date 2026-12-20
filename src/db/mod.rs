@@ -8,6 +8,7 @@ use anyhow::{Context, Result};
 use rusqlite::Connection;
 
 pub mod activities;
+pub mod items;
 
 static VEC_INIT: Once = Once::new();
 
@@ -69,6 +70,37 @@ pub fn migrate(conn: &Connection) -> Result<()> {
         )?;
         conn.execute_batch("PRAGMA user_version = 1;")?;
     }
+    if version < 2 {
+        conn.execute_batch(
+            r#"
+            CREATE TABLE IF NOT EXISTS todos (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                content TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                completed_at TEXT,
+                embedding_status TEXT NOT NULL DEFAULT 'pending'
+            );
+            CREATE INDEX IF NOT EXISTS idx_todos_created ON todos(created_at);
+            CREATE VIRTUAL TABLE IF NOT EXISTS todo_embeddings USING vec0(
+                todo_id INTEGER PRIMARY KEY,
+                embedding float[384] distance_metric=cosine
+            );
+            CREATE TABLE IF NOT EXISTS notes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                content TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT,
+                embedding_status TEXT NOT NULL DEFAULT 'pending'
+            );
+            CREATE INDEX IF NOT EXISTS idx_notes_created ON notes(created_at);
+            CREATE VIRTUAL TABLE IF NOT EXISTS note_embeddings USING vec0(
+                note_id INTEGER PRIMARY KEY,
+                embedding float[384] distance_metric=cosine
+            );
+            "#,
+        )?;
+        conn.execute_batch("PRAGMA user_version = 2;")?;
+    }
     Ok(())
 }
 
@@ -85,7 +117,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 1);
+        assert_eq!(version, 2);
         let n: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='activities'",
@@ -94,6 +126,33 @@ mod tests {
             )
             .unwrap();
         assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn migrate_v2_creates_todo_and_note_tables() {
+        init_vec();
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+        for t in ["todos", "notes", "todo_embeddings", "note_embeddings"] {
+            let n: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE name=?1",
+                    [t],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(n, 1, "missing {t}");
+        }
+        // todos carry the completion-time pair the feature is about
+        let mut stmt = conn.prepare("PRAGMA table_info(todos)").unwrap();
+        let cols: Vec<String> = stmt
+            .query_map([], |r| r.get(1))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        for expected in ["id", "content", "created_at", "completed_at", "embedding_status"] {
+            assert!(cols.contains(&expected.to_string()), "missing column {expected}");
+        }
     }
 
     #[test]

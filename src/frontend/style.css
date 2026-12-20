@@ -677,18 +677,25 @@ button:active { transform: translateY(1px); }
   gap: 18px;
   min-height: calc(100vh - 140px);
 }
-#search-q {
+/* the star-border wrapper carries the raised-pill treatment; the input sits
+   transparent on top so the orbiting light passes under the text */
+#search-border {
   width: min(680px, 100%);
+  padding: 0;
+  box-shadow: var(--tile-shadow);
+}
+#search-q {
+  width: 100%;
   padding: 15px 22px;
   font-size: 16px;
   border-radius: 999px;
   margin-bottom: 0;
-  /* hero search pill — same 3D raised-tile treatment as the sections */
   border: none;
-  box-shadow: var(--tile-shadow);
+  background: transparent;
+  box-shadow: none;
 }
 #search-q:focus {
-  box-shadow: var(--tile-shadow), 0 0 0 4px var(--accent-soft);
+  box-shadow: 0 0 0 4px var(--accent-soft);
 }
 #search-results { width: min(760px, 100%); }
 .search-hint { color: var(--faint); font-size: 13px; }
@@ -813,6 +820,262 @@ button.primary:hover { filter: brightness(1.08); border-color: var(--accent); }
 ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 5px; }
 ::-webkit-scrollbar-track { background: transparent; }
 
+/* ---------- todo & notes pages ---------- */
+.add-form {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 18px;
+  align-items: flex-start;
+}
+.add-form input,
+.add-form textarea {
+  flex: 1;
+  margin-bottom: 0;
+}
+.add-form textarea {
+  resize: vertical;
+  min-height: 64px;
+}
+.todo-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--surface-2);
+  border-radius: var(--radius);
+  margin-bottom: 8px;
+}
+.todo-row input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+.todo-main,
+.note-main {
+  flex: 1;
+  min-width: 0;
+}
+.todo-text {
+  font-weight: 500;
+  word-break: break-word;
+}
+.todo-row.done .todo-text {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.todo-meta,
+.note-meta {
+  font-size: 12px;
+  color: var(--faint);
+  margin-top: 3px;
+}
+/* notes: Google-Keep-style — big composer tile on top, masonry note tiles below */
+/* the tile grid sits directly on the canvas — the generic <section> tile
+   would nest white-on-white tiles inside each other (shadow inside shadow) */
+#notes-list-sec {
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+  padding: 0;
+}
+#notes-list {
+  display: grid;
+  /* dynamic: as many exact 180px tracks as fit the width — no stretching,
+     no column-balancing dead space; gap is precise everywhere */
+  grid-template-columns: repeat(auto-fill, 180px);
+  gap: 14px;
+}
+#notes-list .empty {
+  grid-column: 1 / -1; /* empty state spans the full grid, not one track */
+}
+.note-composer {
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  padding: 8px 10px;
+  box-shadow: var(--tile-shadow);
+  margin-bottom: 22px;
+  transition: box-shadow 0.2s ease;
+}
+.note-composer:focus-within {
+  box-shadow: var(--tile-shadow-lift), 0 0 0 3px var(--accent-soft);
+}
+.note-composer textarea {
+  display: block;
+  width: 100%;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  resize: none; /* no stray resize handle inside the tile */
+  overflow-y: auto;
+  height: 48px; /* deterministic idle bar — one clean line, Keep-style */
+  padding: 12px 14px;
+  font-size: 14px;
+  line-height: 1.5;
+  border-radius: var(--radius);
+  transition: height 0.2s ease;
+}
+/* expanded while focused OR while it holds content — staying open on blur
+   keeps the Save button from moving out from under the click (the old
+   focus-only rule made the first click merely shrink the bar) */
+.note-composer textarea:focus,
+.note-composer:has(textarea:not(:placeholder-shown)) textarea {
+  outline: none;
+  height: 150px;
+}
+.note-composer textarea::placeholder {
+  color: var(--faint);
+}
+.composer-actions {
+  display: flex;
+  justify-content: flex-end;
+  max-height: 0; /* collapses when hidden — no dead space in the tile */
+  margin-top: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition: max-height 0.2s ease, margin-top 0.2s ease, opacity 0.15s ease;
+}
+/* Save appears once the note has content or the composer is focused (Keep behavior) */
+.note-composer:focus-within .composer-actions,
+.note-composer:has(textarea:not(:placeholder-shown)) .composer-actions {
+  max-height: 48px;
+  margin-top: 8px;
+  opacity: 1;
+}
+.note-row {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  /* portrait tile — taller than wide, 3:4 */
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: 14px 16px 10px;
+  box-shadow: var(--tile-shadow);
+  transition: transform 0.15s, box-shadow 0.15s;
+}
+.note-row:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--tile-shadow-lift);
+}
+/* editing is transient — let the tile grow to fit the editor instead of clipping */
+.note-row:has(.note-edit) {
+  aspect-ratio: auto;
+}
+.note-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.note-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto; /* long notes scroll inside the tile — never clipped away */
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.note-meta {
+  margin-top: 8px;
+  padding-right: 64px; /* reserve the overlaid action zone so text never collides */
+}
+.note-edit {
+  width: 100%;
+  margin-bottom: 6px;
+}
+.note-actions {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+  display: flex;
+  gap: 4px;
+  opacity: 0; /* Keep: actions reveal on hover/focus, not permanent clutter */
+  transition: opacity 0.15s;
+}
+.note-row:hover .note-actions,
+.note-row:focus-within .note-actions {
+  opacity: 1;
+}
+@media (hover: none) {
+  .note-actions {
+    opacity: 0.8; /* touch devices have no hover — keep actions reachable */
+  }
+}
+/* while editing, Save flows below the textarea instead of overlaying the meta */
+.note-row:has(.note-edit) .note-actions {
+  position: static;
+  opacity: 1;
+  margin-top: 8px;
+  justify-content: flex-end;
+}
+.icon-btn {
+  background: none;
+  border: none;
+  color: var(--faint);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+.icon-btn:hover {
+  color: var(--danger);
+  background: var(--surface);
+}
+
+/* ---------- star border (orbiting-star light overlay) ---------- */
+/* Vanilla port of the React Bits StarBorder component. Surface/text/track map
+   onto the dashboard design tokens so both themes adapt for free; the star
+   color itself is read from --accent by star-border.js (re-read on theme
+   flips). The canvas sits at z-index -1 inside an isolated stacking context:
+   above the wrapper's surface, below the input's text. */
+.star-border {
+  --star-border-surface: var(--surface);
+  --star-border-text: var(--text);
+  --star-border-track: var(--border);
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.875rem 1.5rem;
+  border: 0;
+  border-radius: var(--star-border-radius, 12px);
+  background: var(--star-border-surface);
+  color: var(--star-border-text);
+  font: inherit;
+  font-weight: 500;
+  line-height: 1.25;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.star-border::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 var(--star-border-thickness, 1px) var(--star-border-track);
+  pointer-events: none;
+}
+.star-border__light {
+  position: absolute;
+  top: -48px;
+  left: -48px;
+  z-index: -1;
+  width: calc(100% + 96px);
+  height: calc(100% + 96px);
+  pointer-events: none;
+}
+.star-border:focus-visible {
+  outline: 2px solid var(--star-border-track);
+  outline-offset: 3px;
+}
+
 /* ---------- responsive: rail collapses to a top bar ---------- */
 @media (max-width: 900px) {
   header {
@@ -828,7 +1091,7 @@ button.primary:hover { filter: brightness(1.08); border-color: var(--accent); }
   }
   .brand { padding: 0; }
   header::after { display: none; }
-  .tabs { flex-direction: row; margin-left: auto; }
+  .tabs { flex-direction: row; margin-left: auto; flex-wrap: wrap; }
   .tab { padding: 8px 12px; }
   .tab-sub { display: none; }
   main { margin-left: 0; padding: 18px 16px; }

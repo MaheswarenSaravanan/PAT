@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use fastembed::{EmbeddingModel, TextEmbedding, TextInitOptions};
 use rusqlite::Connection;
 
-use crate::db::activities;
+use crate::db::{activities, items::{self, Kind}};
 
 pub const EMBED_DIM: usize = 384;
 
@@ -42,50 +42,119 @@ fn f32s_to_bytes(v: &[f32]) -> Vec<u8> {
     b
 }
 
-/// Worker pass: embed every pending description, store vectors, mark indexed.
-/// Returns number of activities processed.
+/// One pending row across all three searchable tables.
+pub struct PendingItem {
+    pub kind: Kind,
+    pub id: i64,
+    pub text: String,
+}
+
+/// Collect pending rows from activities, todos, and notes.
+pub fn pending_items(conn: &Connection) -> Result<Vec<PendingItem>> {
+    let mut out = Vec::new();
+    for (id, text) in activities::pending_descriptions(conn)? {
+        out.push(PendingItem { kind: Kind::Activity, id, text });
+    }
+    for (id, text) in items::pending_todos(conn)? {
+        out.push(PendingItem { kind: Kind::Todo, id, text });
+    }
+    for (id, text) in items::pending_notes(conn)? {
+        out.push(PendingItem { kind: Kind::Note, id, text });
+    }
+    Ok(out)
+}
+
+/// Worker pass: embed every pending row (activities + todos + notes), store
+/// vectors in the matching vec0 table, mark indexed. Returns rows processed.
 pub fn process_pending(conn: &mut Connection) -> Result<usize> {
-    let pending = activities::pending_descriptions(conn)?;
+    let pending = pending_items(conn)?;
     if pending.is_empty() {
         return Ok(0);
     }
-    let texts: Vec<String> = pending.iter().map(|(_, t)| t.clone()).collect();
+    let texts: Vec<String> = pending.iter().map(|p| p.text.clone()).collect();
     let vecs = embed_texts(&texts)?;
-    for ((id, _), vec) in pending.iter().zip(vecs) {
+    for (p, vec) in pending.iter().zip(vecs) {
         let blob = f32s_to_bytes(&vec);
-        conn.execute(
-            "DELETE FROM activity_embeddings WHERE activity_id=?1",
-            [*id],
-        )?;
-        conn.execute(
-            "INSERT INTO activity_embeddings(activity_id, embedding) VALUES (?1, ?2)",
-            rusqlite::params![*id, blob],
-        )?;
+        match p.kind {
+            Kind::Activity => {
+                conn.execute(
+                    "DELETE FROM activity_embeddings WHERE activity_id=?1",
+                    [p.id],
+                )?;
+                conn.execute(
+                    "INSERT INTO activity_embeddings(activity_id, embedding) VALUES (?1, ?2)",
+                    rusqlite::params![p.id, blob],
+                )?;
+            }
+            Kind::Todo => {
+                conn.execute("DELETE FROM todo_embeddings WHERE todo_id=?1", [p.id])?;
+                conn.execute(
+                    "INSERT INTO todo_embeddings(todo_id, embedding) VALUES (?1, ?2)",
+                    rusqlite::params![p.id, blob],
+                )?;
+            }
+            Kind::Note => {
+                conn.execute("DELETE FROM note_embeddings WHERE note_id=?1", [p.id])?;
+                conn.execute(
+                    "INSERT INTO note_embeddings(note_id, embedding) VALUES (?1, ?2)",
+                    rusqlite::params![p.id, blob],
+                )?;
+            }
+        }
     }
-    let ids: Vec<i64> = pending.iter().map(|(id, _)| *id).collect();
-    activities::mark_indexed(conn, &ids)?;
+    let mut act_ids = Vec::new();
+    let mut todo_ids = Vec::new();
+    let mut note_ids = Vec::new();
+    for p in &pending {
+        match p.kind {
+            Kind::Activity => act_ids.push(p.id),
+            Kind::Todo => todo_ids.push(p.id),
+            Kind::Note => note_ids.push(p.id),
+        }
+    }
+    activities::mark_indexed(conn, &act_ids)?;
+    items::mark_todos_indexed(conn, &todo_ids)?;
+    items::mark_notes_indexed(conn, &note_ids)?;
     Ok(pending.len())
 }
 
-/// Semantic search (spec §6.4). Returns (activity_id, similarity) where
-/// similarity = 1 - cosine distance, best first.
-pub fn search(conn: &Connection, query: &str, limit: usize) -> Result<Vec<(i64, f64)>> {
+#[derive(Debug)]
+pub struct SearchHit {
+    pub kind: Kind,
+    pub id: i64,
+    pub score: f64,
+}
+
+/// Semantic search across activities + todos + notes (spec §6.4, generalized).
+/// Fetches up to `limit` hits per table, merges by score (same model and
+/// metric across tables, so scores are comparable), truncates to `limit`.
+pub fn search_all(conn: &Connection, query: &str, limit: usize) -> Result<Vec<SearchHit>> {
     let qvec = embed_texts(&[query.to_string()])?
         .into_iter()
         .next()
         .context("embedding produced no vector")?;
     let blob = f32s_to_bytes(&qvec);
-    let mut stmt = conn.prepare(
-        "SELECT activity_id, distance FROM activity_embeddings WHERE embedding MATCH ?1 AND k = ?2 ORDER BY distance",
-    )?;
-    let rows = stmt.query_map(rusqlite::params![blob, limit as i64], |r| {
-        Ok((r.get::<_, i64>(0)?, r.get::<_, f64>(1)?))
-    })?;
-    Ok(rows
-        .collect::<rusqlite::Result<Vec<_>>>()?
-        .into_iter()
-        .map(|(id, dist)| (id, 1.0 - dist))
-        .collect())
+    let mut hits = Vec::new();
+    let tables: [(&str, &str, Kind); 3] = [
+        ("activity_embeddings", "activity_id", Kind::Activity),
+        ("todo_embeddings", "todo_id", Kind::Todo),
+        ("note_embeddings", "note_id", Kind::Note),
+    ];
+    for (table, id_col, kind) in tables {
+        let sql = format!(
+            "SELECT {id_col}, distance FROM {table} WHERE embedding MATCH ?1 AND k = ?2 ORDER BY distance"
+        );
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(rusqlite::params![blob, limit as i64], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, f64>(1)?))
+        })?;
+        for (id, dist) in rows.collect::<rusqlite::Result<Vec<_>>>()? {
+            hits.push(SearchHit { kind, id, score: 1.0 - dist });
+        }
+    }
+    hits.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+    hits.truncate(limit);
+    Ok(hits)
 }
 
 #[cfg(test)]
@@ -106,5 +175,26 @@ mod tests {
         let b = f32s_to_bytes(&v);
         assert_eq!(b.len(), 12);
         assert_eq!(f32::from_le_bytes([b[0], b[1], b[2], b[3]]), 1.0);
+    }
+
+    #[test]
+    #[ignore = "downloads ~80MB model on first run; run with --ignored to verify"]
+    fn worker_and_search_cover_all_three_kinds() {
+        crate::db::init_vec();
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        crate::db::migrate(&conn).unwrap();
+        let now = chrono::Local::now();
+        let t: chrono::DateTime<chrono::Local> = chrono::Utc::now().into();
+        crate::db::activities::insert_activity(&conn, "work", "", Some("refactor the billing module"), t).unwrap();
+        items::create_todo(&conn, "refactor the billing module", now).unwrap();
+        items::create_note(&conn, "billing module refactor ideas", now).unwrap();
+        let n = process_pending(&mut conn).unwrap();
+        assert_eq!(n, 3, "worker must process all three kinds");
+        let hits = search_all(&conn, "refactor billing", 10).unwrap();
+        assert_eq!(hits.len(), 3);
+        let kinds: Vec<Kind> = hits.iter().map(|h| h.kind).collect();
+        assert!(kinds.contains(&Kind::Activity));
+        assert!(kinds.contains(&Kind::Todo));
+        assert!(kinds.contains(&Kind::Note));
     }
 }

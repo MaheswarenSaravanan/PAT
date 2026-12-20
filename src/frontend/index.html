@@ -22,6 +22,14 @@
         <span class="tab-name">Analytics</span>
         <span class="tab-sub">Trends &amp; breakdowns</span>
       </button>
+      <button class="tab" data-view="todo">
+        <span class="tab-name">Todo</span>
+        <span class="tab-sub">Tasks &amp; checklists</span>
+      </button>
+      <button class="tab" data-view="notes">
+        <span class="tab-name">Notes</span>
+        <span class="tab-sub">Quick thoughts</span>
+      </button>
       <button class="tab" data-view="search">
         <span class="tab-name">Search</span>
         <span class="tab-sub">Semantic history</span>
@@ -106,10 +114,45 @@
       </div>
     </div>
 
+    <!-- Page · todo: add / complete / delete (web only) -->
+    <div class="view" id="view-todo">
+      <div class="page-head">
+        <h2>Todo</h2>
+        <span class="sec-note">completed items keep their add &amp; finish times</span>
+      </div>
+      <form class="add-form" id="todo-form">
+        <input type="text" id="todo-input" placeholder="Add a todo…" autocomplete="off" maxlength="500">
+        <button type="submit" class="primary">Add</button>
+      </form>
+      <section id="todo-list-sec">
+        <div id="todo-list"></div>
+      </section>
+    </div>
+
+    <!-- Page · notes -->
+    <div class="view" id="view-notes">
+      <div class="page-head">
+        <h2>Notes</h2>
+        <span class="sec-note">searchable with everything else</span>
+      </div>
+      <form class="note-composer" id="note-form">
+        <textarea id="note-input" rows="2" placeholder="Take a note…" maxlength="5000" aria-label="New note"></textarea>
+        <div class="composer-actions">
+          <button type="submit" class="primary">Save note</button>
+        </div>
+      </form>
+      <section id="notes-list-sec">
+        <div id="notes-list"></div>
+      </section>
+    </div>
+
     <!-- Page 3 · semantic search: bar centered while idle; bar+results centered as one block once results arrive -->
     <div class="view" id="view-search">
-      <input id="search-q" type="text" placeholder="Search activity descriptions">
-      <div class="search-hint" id="search-hint">Type to search your activity history</div>
+      <div class="star-border" id="search-border">
+        <canvas class="star-border__light" aria-hidden="true"></canvas>
+        <input id="search-q" type="text" placeholder="Search activities, todos &amp; notes">
+      </div>
+      <div class="search-hint" id="search-hint">Type to search activities, todos &amp; notes</div>
       <div id="search-results"></div>
     </div>
   </main>
@@ -132,6 +175,7 @@
     </div>
   </div>
 
+  <script src="/star-border.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

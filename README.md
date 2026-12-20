@@ -96,7 +96,7 @@ palette, automatic light/dark via `prefers-color-scheme`, responsive rail→top-
 | **Dashboard** | Today at a glance: stat cards, "Right now" status, today-so-far summary, color-coded day timeline (click a block to edit), today's activity list. |
 | **Analytics** | Date range + participant filters, range summary cards, daily timeline, daily-hours trend chart, insights (busiest day, longest session, …), category & time breakdown, collaborator ranking (click to filter). |
 | **Todo** | Add / complete / reopen / delete todos. **Completing stamps the completion time next to the add time** — every finished item keeps its start and end. |
-| **Notes** | Google-Keep-style: a big "Take a note…" composer that expands while you write, notes as portrait 3:4 tiles in a dynamic grid, inline editing, hover actions. |
+| **Notes** | Google-Keep-style: a big "Take a note…" composer that expands while you write; notes are portrait tiles in a dynamic grid, labeled with their #id and timestamps; click a note to open a full-size reader; filter the grid by text or #id; search hits highlight the note you clicked. |
 | **Search** | Semantic search over activity descriptions, todos, and notes — results tagged by kind and ranked by similarity, with an animated star-border on the search bar. |
 
 Plus: a full activity editor modal (edit any field independently — no cascading), participant
@@ -238,7 +238,9 @@ to another folder (an existing `pat.db` can be moved or left behind for a fresh 
   design (the TUI stays minimal).
 - **Notes** — a Keep-style composer ("Take a note…") that expands while you write, with the Save
   button appearing as soon as there's content; saved notes become portrait tiles in a dynamic
-  grid with inline editing (✎) and delete (×).
+  grid, each labeled with its #id and timestamps. Click a note to open a full-size reader modal
+  (Edit jumps to inline editing); the filter bar narrows the grid by text or `#id`; semantic
+  search hits navigate here and ring the note you clicked.
 - **Search** — type naturally; results from activities, todos, and notes are merged and ranked by
   similarity (score shown per hit). Activity hits open the editor; todo/note hits jump to their page.
 - **Activity editor** — category, participants, description, start, and end can each be edited

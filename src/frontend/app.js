@@ -346,17 +346,35 @@ async function deleteTodo(id) {
 }
 
 // ---- page · notes ------------------------------------------------------------------
+let notesFilter = "";
+let highlightNoteId = null; // set when arriving from a semantic-search hit
+let viewerNote = null;
+
+function noteMatches(n, q) {
+  if (!q) return true;
+  if (q.startsWith("#")) return String(n.id) === q.slice(1).trim();
+  const s = q.toLowerCase();
+  return n.content.toLowerCase().includes(s) || String(n.id).includes(s);
+}
+
 async function loadNotes() {
   const notes = await fetch("/api/notes").then((r) => r.json());
   const box = $("#notes-list");
-  if (!Array.isArray(notes) || !notes.length) {
-    box.innerHTML = '<div class="empty">No notes yet — write your first one above.</div>';
+  const all = Array.isArray(notes) ? notes : [];
+  const q = notesFilter.trim();
+  const list = all.filter((n) => noteMatches(n, q));
+  if (!list.length) {
+    box.innerHTML = q
+      ? '<div class="empty">No notes match “' + escapeHtml(q) + '”.</div>'
+      : '<div class="empty">No notes yet — write your first one above.</div>';
+    highlightNoteId = null;
     return;
   }
   box.innerHTML = "";
-  for (const n of notes) {
+  for (const n of list) {
     const row = document.createElement("div");
     row.className = "note-row";
+    row.dataset.id = n.id;
     const main = document.createElement("div");
     main.className = "note-main";
     const body = document.createElement("div");
@@ -364,9 +382,18 @@ async function loadNotes() {
     body.textContent = n.content;
     const meta = document.createElement("div");
     meta.className = "note-meta";
-    meta.textContent = "added " + fmtDateTime(n.created_at) + (n.updated_at ? " · edited " + fmtDateTime(n.updated_at) : "");
+    meta.textContent =
+      "#" + n.id + " · added " + fmtDateTime(n.created_at) +
+      (n.updated_at ? " · edited " + fmtDateTime(n.updated_at) : "");
     main.appendChild(body);
     main.appendChild(meta);
+    // click opens the full-size reader — unless the user is selecting text
+    // or the tile is already being edited in place
+    main.addEventListener("click", () => {
+      if (row.querySelector(".note-edit")) return;
+      if (window.getSelection().toString()) return;
+      openNoteViewer(n);
+    });
     const actions = document.createElement("div");
     actions.className = "note-actions";
     const editBtn = document.createElement("button");
@@ -385,6 +412,58 @@ async function loadNotes() {
     row.appendChild(actions);
     box.appendChild(row);
   }
+  // a note we arrived from semantic search: ring it and scroll it into view
+  if (highlightNoteId != null) {
+    const hit = box.querySelector('.note-row[data-id="' + highlightNoteId + '"]');
+    if (hit) {
+      hit.classList.add("note-highlight");
+      hit.scrollIntoView({ block: "nearest" });
+    }
+    highlightNoteId = null;
+  }
+}
+
+function highlightNote(id) {
+  highlightNoteId = id;
+  showView("notes");
+}
+
+function openNoteViewer(n) {
+  viewerNote = n;
+  highlightNoteId = null;
+  $("#nv-title").textContent = "Note #" + n.id;
+  $("#nv-content").textContent = n.content;
+  $("#nv-meta").textContent =
+    "added " + fmtDateTime(n.created_at) +
+    (n.updated_at ? " · edited " + fmtDateTime(n.updated_at) : "");
+  $("#note-viewer").classList.remove("hidden");
+}
+function closeNoteViewer() {
+  $("#note-viewer").classList.add("hidden");
+  viewerNote = null;
+}
+function editNoteFromViewer() {
+  const n = viewerNote;
+  closeNoteViewer();
+  if (!n) return;
+  const row = document.querySelector('.note-row[data-id="' + n.id + '"]');
+  if (row) {
+    row.scrollIntoView({ block: "nearest" });
+    startNoteEdit(row, n);
+  }
+}
+
+function onNotesFilterInput(e) {
+  notesFilter = e.target.value;
+  highlightNoteId = null;
+  $("#notes-filter-clear").classList.toggle("hidden", !notesFilter);
+  loadNotes();
+}
+function clearNotesFilter() {
+  $("#notes-filter-input").value = "";
+  notesFilter = "";
+  $("#notes-filter-clear").classList.add("hidden");
+  loadNotes();
 }
 
 function startNoteEdit(row, n) {
@@ -663,7 +742,7 @@ function renderSearch(results) {
       content = n.content;
       when = fmtDateTime(n.created_at);
       detail = n.updated_at ? "edited" : "—";
-      onClick = () => showView("notes");
+      onClick = () => highlightNote(r.note.id);
     } else {
       const a = r.activity;
       kindLabel = escapeHtml(a.category);
@@ -778,6 +857,16 @@ function init() {
   $("#search-q").addEventListener("input", onSearchInput);
   $("#todo-form").addEventListener("submit", onAddTodo);
   $("#note-form").addEventListener("submit", onAddNote);
+  $("#notes-filter-input").addEventListener("input", onNotesFilterInput);
+  $("#notes-filter-clear").addEventListener("click", clearNotesFilter);
+  $("#nv-edit").addEventListener("click", editNoteFromViewer);
+  $("#nv-close").addEventListener("click", closeNoteViewer);
+  $("#note-viewer").addEventListener("click", (e) => {
+    if (e.target.id === "note-viewer") closeNoteViewer();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !$("#note-viewer").classList.contains("hidden")) closeNoteViewer();
+  });
   $("#ed-save").addEventListener("click", saveEditor);
   $("#ed-cancel").addEventListener("click", closeEditor);
   $("#editor").addEventListener("click", (e) => { if (e.target.id === "editor") closeEditor(); });

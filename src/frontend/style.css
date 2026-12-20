@@ -882,9 +882,9 @@ button.primary:hover { filter: brightness(1.08); border-color: var(--accent); }
 }
 #notes-list {
   display: grid;
-  /* dynamic: as many exact 180px tracks as fit the width — no stretching,
+  /* dynamic: as many exact 200px tracks as fit the width — no stretching,
      no column-balancing dead space; gap is precise everywhere */
-  grid-template-columns: repeat(auto-fill, 180px);
+  grid-template-columns: repeat(auto-fill, 200px);
   gap: 14px;
 }
 #notes-list .empty {
@@ -1009,6 +1009,64 @@ button.primary:hover { filter: brightness(1.08); border-color: var(--accent); }
   opacity: 1;
   margin-top: 8px;
   justify-content: flex-end;
+}
+/* highlighted note — arrived from a semantic-search hit */
+.note-row.note-highlight {
+  box-shadow: var(--tile-shadow-lift), 0 0 0 3px var(--accent-soft);
+}
+
+/* notes filter bar (text or #id — plain substring matching, not semantic) */
+.notes-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: min(420px, 100%);
+  background: var(--surface);
+  border-radius: 999px;
+  padding: 6px 8px 6px 14px;
+  box-shadow: var(--tile-shadow);
+  margin-bottom: 18px;
+  transition: box-shadow 0.15s;
+}
+.notes-filter:focus-within {
+  box-shadow: var(--tile-shadow), 0 0 0 3px var(--accent-soft);
+}
+.notes-filter-icon {
+  color: var(--faint);
+  flex-shrink: 0;
+}
+.notes-filter input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  padding: 6px 4px;
+  font-size: 13px;
+}
+.notes-filter input:focus {
+  outline: none;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+/* note reader modal — wider than the activity editor for comfortable reading */
+.note-viewer-card {
+  width: min(640px, 92vw);
+}
+.note-view-content {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 15px;
+  line-height: 1.6;
+  max-height: 55vh;
+  overflow-y: auto;
+  background: var(--surface-2);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+}
+.note-viewer-card .note-meta {
+  padding-right: 0; /* the tile's action-zone reservation doesn't apply here */
 }
 .icon-btn {
   background: none;

@@ -881,7 +881,7 @@ button.primary:hover { filter: brightness(1.08); border-color: var(--accent); }
   padding: 0;
 }
 #notes-list {
-  columns: 240px;
+  columns: 180px;
   column-gap: 14px;
 }
 #notes-list .empty {

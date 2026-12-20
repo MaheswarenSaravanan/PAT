@@ -872,6 +872,14 @@ button.primary:hover { filter: brightness(1.08); border-color: var(--accent); }
   margin-top: 3px;
 }
 /* notes: Google-Keep-style — big composer tile on top, masonry note tiles below */
+/* the masonry sits directly on the canvas — the generic <section> tile would
+   nest white-on-white tiles inside each other (shadow inside shadow) */
+#notes-list-sec {
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+  padding: 0;
+}
 #notes-list {
   columns: 280px;
   column-gap: 14px;
@@ -882,43 +890,51 @@ button.primary:hover { filter: brightness(1.08); border-color: var(--accent); }
 .note-composer {
   background: var(--surface);
   border-radius: var(--radius-lg);
-  padding: 16px 18px 14px;
+  padding: 8px 10px;
   box-shadow: var(--tile-shadow);
   margin-bottom: 22px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  transition: box-shadow 0.15s;
+  transition: box-shadow 0.2s ease;
 }
 .note-composer:focus-within {
-  box-shadow: var(--tile-shadow), 0 0 0 3px var(--accent-soft);
+  box-shadow: var(--tile-shadow-lift), 0 0 0 3px var(--accent-soft);
 }
 .note-composer textarea {
+  display: block;
+  width: 100%;
   border: none;
   background: transparent;
   box-shadow: none;
-  resize: vertical;
-  min-height: 48px;
-  padding: 4px 2px;
+  resize: none; /* no stray resize handle inside the tile */
+  overflow-y: auto;
+  height: 48px; /* deterministic idle bar — one clean line, Keep-style */
+  padding: 12px 14px;
   font-size: 14px;
-  transition: min-height 0.2s ease;
+  line-height: 1.5;
+  border-radius: var(--radius);
+  transition: height 0.2s ease;
 }
 .note-composer textarea:focus {
   outline: none;
-  min-height: 130px; /* expands Keep-style while writing */
+  height: 150px; /* expands while writing */
+}
+.note-composer textarea::placeholder {
+  color: var(--faint);
 }
 .composer-actions {
   display: flex;
   justify-content: flex-end;
+  max-height: 0; /* collapses when hidden — no dead space in the tile */
+  margin-top: 0;
+  overflow: hidden;
   opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.15s;
+  transition: max-height 0.2s ease, margin-top 0.2s ease, opacity 0.15s ease;
 }
 /* Save appears once the note has content or the composer is focused (Keep behavior) */
 .note-composer:focus-within .composer-actions,
 .note-composer:has(textarea:not(:placeholder-shown)) .composer-actions {
+  max-height: 48px;
+  margin-top: 8px;
   opacity: 1;
-  pointer-events: auto;
 }
 .note-row {
   break-inside: avoid;
@@ -941,22 +957,36 @@ button.primary:hover { filter: brightness(1.08); border-color: var(--accent); }
 }
 .note-meta {
   margin-top: 8px;
+  padding-right: 64px; /* reserve the overlaid action zone so text never collides */
 }
 .note-edit {
   width: 100%;
   margin-bottom: 6px;
 }
 .note-actions {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
   display: flex;
-  justify-content: flex-end;
   gap: 4px;
-  margin-top: 8px;
-  opacity: 0.55;
+  opacity: 0; /* Keep: actions reveal on hover/focus, not permanent clutter */
   transition: opacity 0.15s;
 }
 .note-row:hover .note-actions,
 .note-row:focus-within .note-actions {
   opacity: 1;
+}
+@media (hover: none) {
+  .note-actions {
+    opacity: 0.8; /* touch devices have no hover — keep actions reachable */
+  }
+}
+/* while editing, Save flows below the textarea instead of overlaying the meta */
+.note-row:has(.note-edit) .note-actions {
+  position: static;
+  opacity: 1;
+  margin-top: 8px;
+  justify-content: flex-end;
 }
 .icon-btn {
   background: none;

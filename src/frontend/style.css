@@ -938,8 +938,12 @@ button.primary:hover { filter: brightness(1.08); border-color: var(--accent); }
 }
 .note-row {
   break-inside: avoid;
-  display: block;
+  display: flex;
+  flex-direction: column;
   position: relative;
+  /* portrait tile — taller than wide, 3:4 */
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
   background: var(--surface);
   border-radius: var(--radius);
   padding: 14px 16px 10px;
@@ -951,7 +955,20 @@ button.primary:hover { filter: brightness(1.08); border-color: var(--accent); }
   transform: translateY(-1px);
   box-shadow: var(--tile-shadow-lift);
 }
+/* editing is transient — let the tile grow to fit the editor instead of clipping */
+.note-row:has(.note-edit) {
+  aspect-ratio: auto;
+}
+.note-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
 .note-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto; /* long notes scroll inside the tile — never clipped away */
   white-space: pre-wrap;
   word-break: break-word;
 }

@@ -23,6 +23,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/", get(index))
         .route("/style.css", get(css_asset))
         .route("/app.js", get(js_asset))
+        .route("/splash-cursor.js", get(splash_cursor_asset))
         .route("/api/activities", get(list_activities))
         .route("/api/activities/{id}", put(update_activity))
         .route("/api/todos", get(list_todos).post(create_todo))
@@ -58,6 +59,9 @@ async fn css_asset() -> Response {
 }
 async fn js_asset() -> Response {
     asset("app.js", "application/javascript")
+}
+async fn splash_cursor_asset() -> Response {
+    asset("splash-cursor.js", "application/javascript")
 }
 
 async fn index() -> Response {

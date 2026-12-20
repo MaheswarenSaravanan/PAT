@@ -893,6 +893,21 @@ button.primary:hover { filter: brightness(1.08); border-color: var(--accent); }
   background: var(--surface);
 }
 
+/* ---------- splash cursor (fluid-ink trail overlay) ---------- */
+.splash-cursor {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+.splash-cursor[data-contained] {
+  position: absolute;
+}
+.splash-cursor__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 /* ---------- responsive: rail collapses to a top bar ---------- */
 @media (max-width: 900px) {
   header {

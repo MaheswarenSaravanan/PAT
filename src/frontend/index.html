@@ -146,7 +146,10 @@
 
     <!-- Page 3 · semantic search: bar centered while idle; bar+results centered as one block once results arrive -->
     <div class="view" id="view-search">
-      <input id="search-q" type="text" placeholder="Search activities, todos &amp; notes">
+      <div class="star-border" id="search-border">
+        <canvas class="star-border__light" aria-hidden="true"></canvas>
+        <input id="search-q" type="text" placeholder="Search activities, todos &amp; notes">
+      </div>
       <div class="search-hint" id="search-hint">Type to search activities, todos &amp; notes</div>
       <div id="search-results"></div>
     </div>
@@ -171,6 +174,7 @@
   </div>
 
   <script src="/splash-cursor.js"></script>
+  <script src="/star-border.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

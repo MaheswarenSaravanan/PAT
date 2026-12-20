@@ -135,9 +135,11 @@
         <h2>Notes</h2>
         <span class="sec-note">searchable with everything else</span>
       </div>
-      <form class="add-form" id="note-form">
-        <textarea id="note-input" rows="3" placeholder="Write a note…" maxlength="5000"></textarea>
-        <button type="submit" class="primary">Save note</button>
+      <form class="note-composer" id="note-form">
+        <textarea id="note-input" rows="2" placeholder="Take a note…" maxlength="5000" aria-label="New note"></textarea>
+        <div class="composer-actions">
+          <button type="submit" class="primary">Save note</button>
+        </div>
       </form>
       <section id="notes-list-sec">
         <div id="notes-list"></div>

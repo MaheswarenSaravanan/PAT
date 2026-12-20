@@ -916,9 +916,13 @@ button.primary:hover { filter: brightness(1.08); border-color: var(--accent); }
   border-radius: var(--radius);
   transition: height 0.2s ease;
 }
-.note-composer textarea:focus {
+/* expanded while focused OR while it holds content — staying open on blur
+   keeps the Save button from moving out from under the click (the old
+   focus-only rule made the first click merely shrink the bar) */
+.note-composer textarea:focus,
+.note-composer:has(textarea:not(:placeholder-shown)) textarea {
   outline: none;
-  height: 150px; /* expands while writing */
+  height: 150px;
 }
 .note-composer textarea::placeholder {
   color: var(--faint);

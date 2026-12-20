@@ -191,7 +191,7 @@ pat server start     # open the dashboard at http://127.0.0.1:3000
 |---|---|
 | `pat` | Interactive TUI: log a new activity (or end the day). |
 | `pat setup` | TUI: manage categories, templates, and the database folder. |
-| `pat server start [--port <PORT>] [--no-browser]` | Start the web dashboard detached (default port `3000`), print the URL, open the browser. |
+| `pat server start [--port <PORT>] [--no-browser]` | Start the web dashboard detached (port: `--port`, else `port` from `config.toml`, else `3000`), print URL, open browser. |
 | `pat server stop` | Gracefully stop the dashboard (database and CLI unaffected). |
 | `pat --version` / `pat --help` | Version / help. |
 

@@ -62,10 +62,14 @@ function showView(name, pushHash = true) {
 async function loadDashboard() {
   const today = ymd(new Date());
   const q = "from=" + today + "&to=" + today;
-  const [acts, stats] = await Promise.all([
+  const [acts, stats, cats] = await Promise.all([
     fetch("/api/activities?" + q).then((r) => r.json()),
     fetch("/api/stats?" + q).then((r) => r.json()),
+    // the editor's category select needs the category list on EVERY page,
+    // not just analytics — without this the select renders empty off-dashboard
+    fetch("/api/categories").then((r) => r.json()),
   ]);
+  state.categories = cats;
   $("#today-note").textContent = new Date().toLocaleDateString(undefined, {
     weekday: "long", month: "short", day: "numeric", year: "numeric",
   });
@@ -777,7 +781,10 @@ function openEditor(a) {
   $("#editor-title").textContent = "Edit activity #" + a.id;
   const sel = $("#ed-category");
   sel.innerHTML = "";
-  for (const c of state.categories) {
+  const cats = state.categories.includes(a.category)
+    ? state.categories
+    : [a.category, ...state.categories]; // always offer the activity's own category
+  for (const c of cats) {
     const o = document.createElement("option");
     o.value = c; o.textContent = c;
     sel.appendChild(o);

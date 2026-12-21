@@ -60,8 +60,7 @@ fn port_owner(port: u16) -> Option<(String, u32)> {
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     let pid = text
         .lines()
-        .filter(|l| l.contains("LISTENING") && l.contains(&format!(":{port} ")))
-        .next()
+        .find(|l| l.contains("LISTENING") && l.contains(&format!(":{port} ")))
         .and_then(|l| l.split_whitespace().next_back()?.parse::<u32>().ok())?;
     let name = std::process::Command::new("tasklist")
         .args(["/FI", &format!("PID eq {pid}"), "/NH", "/FO", "CSV"])

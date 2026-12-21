@@ -50,6 +50,8 @@
   .btn-primary{background:linear-gradient(135deg,var(--accent),var(--accent-deep));border:none;color:#fff;box-shadow:0 4px 18px rgba(79,70,229,.35)}
   .btn-primary:hover{filter:brightness(1.12);background:linear-gradient(135deg,var(--accent),var(--accent-deep))}
   .btn svg{flex:none}
+  @media(max-width:760px){.nav-links{display:none}.nav-in .btn{margin-left:auto}}
+  @media(max-width:480px){.brand small{display:none}}
 
   /* hero */
   header{padding:76px 0 30px;text-align:center}
@@ -69,36 +71,6 @@
   .oneliner button{border:none;background:rgba(255,255,255,.06);color:var(--muted);padding:12px 16px;cursor:pointer;font-size:12px;font-weight:600;font-family:var(--font);border-left:1px solid var(--border);transition:.15s}
   .oneliner button:hover{color:var(--text);background:rgba(255,255,255,.1)}
 
-  /* hero visual: terminal + dashboard peek */
-  .visual{display:grid;grid-template-columns:1.25fr .9fr;gap:18px;margin:48px auto 0;max-width:920px;text-align:left}
-  @media(max-width:760px){.visual{grid-template-columns:1fr}}
-  .term{background:#0a0910;border:1px solid var(--border-strong);border-radius:var(--radius);overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.45)}
-  .term-bar{display:flex;align-items:center;gap:7px;padding:11px 14px;border-bottom:1px solid var(--border);background:rgba(255,255,255,.03)}
-  .dot{width:11px;height:11px;border-radius:50%}
-  .term-title{margin-left:8px;font-size:12px;color:var(--faint);font-family:var(--mono)}
-  .term-body{padding:16px 18px;font-family:var(--mono);font-size:13px;line-height:1.75;min-height:210px}
-  .term-body .p{color:var(--teal)}
-  .term-body .cmd{color:var(--text)}
-  .term-body .ok{color:var(--green)}
-  .term-body .dim{color:var(--faint)}
-  .term-body .url{color:var(--accent)}
-  .cursor{display:inline-block;width:8px;height:15px;background:var(--accent);vertical-align:-2px;animation:blink 1.1s steps(1) infinite}
-  @keyframes blink{50%{opacity:0}}
-  .peek{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:18px;display:flex;flex-direction:column;gap:14px}
-  .peek-head{display:flex;justify-content:space-between;align-items:baseline}
-  .peek-head b{font-size:14px}
-  .peek-head span{font-size:11px;color:var(--faint)}
-  .timeline{display:flex;height:12px;border-radius:6px;overflow:hidden;gap:2px}
-  .timeline i{display:block;height:100%}
-  .peek-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-  .pstat{background:var(--bg-soft);border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px 12px}
-  .pstat b{display:block;font-size:16px}
-  .pstat span{font-size:10.5px;color:var(--faint);text-transform:uppercase;letter-spacing:.06em}
-  .peek-rows{display:flex;flex-direction:column;gap:7px}
-  .prow{display:flex;align-items:center;gap:9px;font-size:12.5px;color:var(--muted)}
-  .prow i{width:8px;height:8px;border-radius:3px;flex:none}
-  .prow em{margin-left:auto;font-style:normal;color:var(--faint);font-size:11.5px}
-
   /* sections */
   section{padding:72px 0}
   .kicker{font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin-bottom:10px}
@@ -107,8 +79,8 @@
   .center{text-align:center}.center .sub{margin-left:auto;margin-right:auto}
 
   /* comparison */
-  .table-card{margin-top:34px;border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;background:var(--card)}
-  table{width:100%;border-collapse:collapse;font-size:14px}
+  .table-card{margin-top:34px;border:1px solid var(--border);border-radius:var(--radius);overflow-x:auto;background:var(--card)}
+  table{width:100%;min-width:620px;border-collapse:collapse;font-size:14px}
   th,td{padding:13px 18px;text-align:left;border-bottom:1px solid var(--border)}
   thead th{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--faint);background:var(--bg-soft)}
   thead th:nth-child(2){color:var(--text)}
@@ -207,35 +179,6 @@
     <button id="copy-btn" type="button">Copy</button>
   </div>
 
-  <div class="visual rv" aria-hidden="true">
-    <div class="term">
-      <div class="term-bar">
-        <span class="dot" style="background:#fb7185"></span>
-        <span class="dot" style="background:#fbbf24"></span>
-        <span class="dot" style="background:#34d399"></span>
-        <span class="term-title">zsh — pat</span>
-      </div>
-      <div class="term-body" id="term-body"></div>
-    </div>
-    <div class="peek">
-      <div class="peek-head"><b>Today</b><span>dashboard · 127.0.0.1</span></div>
-      <div class="timeline">
-        <i style="width:34%;background:#6366f1"></i><i style="width:18%;background:#2dd4bf"></i>
-        <i style="width:24%;background:#fbbf24"></i><i style="width:14%;background:#fb7185"></i>
-        <i style="width:10%;background:#34d399"></i>
-      </div>
-      <div class="peek-stats">
-        <div class="pstat"><b>6h 42m</b><span>tracked</span></div>
-        <div class="pstat"><b>11</b><span>activities</span></div>
-        <div class="pstat"><b>5</b><span>categories</span></div>
-      </div>
-      <div class="peek-rows">
-        <div class="prow"><i style="background:#6366f1"></i>Deep work — PAT landing page<em>2h 15m</em></div>
-        <div class="prow"><i style="background:#2dd4bf"></i>Review PRs &amp; issues<em>1h 05m</em></div>
-        <div class="prow"><i style="background:#fbbf24"></i>Gym — push day<em>0h 50m</em></div>
-      </div>
-    </div>
-  </div>
 </header>
 
 <section id="why" class="wrap">
@@ -355,39 +298,6 @@ Run anyway.</pre></div>
     els.forEach(function(e){io.observe(e)});
   })();
 
-  // terminal typing loop (illustrative)
-  (function(){
-    var body=document.getElementById('term-body');
-    if(!body)return;
-    var reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    var script=[
-      {t:'p',s:'$ '},{t:'cmd',s:'pat log "Deep work on the PAT landing page" --category work\n'},
-      {t:'ok',s:'✓ logged #42 · work · running\n'},
-      {t:'p',s:'$ '},{t:'cmd',s:'pat notes add "Idea: weekly review template"\n'},
-      {t:'ok',s:'✓ note #17 saved · searchable by meaning\n'},
-      {t:'p',s:'$ '},{t:'cmd',s:'pat server start\n'},
-      {t:'dim',s:'Dashboard: '},{t:'url',s:'http://127.0.0.1:3000'}
-    ];
-    if(reduce){ // render final state instantly
-      var html='';script.forEach(function(x){html+=span(x)});body.innerHTML=html;return;
-    }
-    function span(x){return '<span class="'+x.t+'">'+esc(x.s)+'</span>';}
-    function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
-    var si=0,ci=0,out='';
-    function tick(){
-      if(si>=script.length){ // pause, reset
-        out='';si=0;ci=0;body.innerHTML='';setTimeout(tick,900);return;
-      }
-      var cur=script[si];
-      if(ci<cur.s.length){
-        ci+= cur.s[ci]==='\n'?1:1;
-        out+=cur.s.slice(0,ci);
-        body.innerHTML=out+'<span class="cursor"></span>';
-        setTimeout(tick,cur.s[ci-1]==='\n'?260:26);
-      }else{si++;ci=0;setTimeout(tick,180);}
-    }
-    tick();
-  })();
 </script>
 </body>
 </html>

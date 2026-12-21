@@ -134,10 +134,15 @@ async fn update_activity(
     Path(id): Path<i64>,
     Json(body): Json<ActivityPut>,
 ) -> Response {
-    if let Some(c) = &body.category
-        && RESERVED_CATEGORIES.contains(&c.as_str())
-    {
-        return (StatusCode::BAD_REQUEST, "category reserved".to_string()).into_response();
+    if let Some(c) = &body.category {
+        if c.trim().is_empty() {
+            // an empty category would silently wipe the field (the editor's
+            // empty-select bug did exactly this) — refuse instead
+            return (StatusCode::BAD_REQUEST, "category cannot be empty".to_string()).into_response();
+        }
+        if RESERVED_CATEGORIES.contains(&c.as_str()) {
+            return (StatusCode::BAD_REQUEST, "category reserved".to_string()).into_response();
+        }
     }
     let mut u = activities::ActivityUpdate {
         category: body.category,
@@ -496,6 +501,9 @@ mod tests {
             .route("/api/notes/{id}", put(update_note).delete(delete_note))
             .route("/api/stats", get(stats))
             .route("/api/collaborators", get(collaborators))
+            .route("/api/categories", get(list_categories))
+            .route("/api/participants", get(list_participants))
+            .route("/api/search", get(search))
             .with_state(Arc::new(AppState {
                 db_path: PathBuf::new(),
                 db: tokio::sync::Mutex::new(conn),
@@ -622,6 +630,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn empty_category_rejected() {
+        // The editor used to be able to wipe a category by submitting an
+        // empty select (frontend bug) — the API must never accept that.
+        let app = test_app();
+        let resp = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("PUT")
+                    .uri("/api/activities/1")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"category":""}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+        // the stored category survives a rejected empty update
+        let resp = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/api/activities?from=2026-12-17&to=2026-12-17")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let body: Vec<serde_json::Value> =
+            serde_json::from_slice(&to_bytes(resp.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        assert_eq!(body[0]["category"], "work");
+    }
+
+    #[tokio::test]
     async fn invalid_end_time_rejected() {
         let resp = test_app()
             .oneshot(
@@ -735,6 +777,102 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "{uri} must reject empty");
+        }
+    }
+
+    #[tokio::test]
+    async fn categories_endpoint_lists_configured() {
+        let resp = test_app()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/api/categories")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = body_json(resp).await;
+        assert_eq!(body, serde_json::json!(["work", "call"]));
+    }
+
+    #[tokio::test]
+    async fn participants_endpoint_distinct_in_order() {
+        // seed: "Alice" then "Alice, Bob" → Alice, Bob (case-insensitive
+        // dedupe, first-seen order preserved)
+        let resp = test_app()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/api/participants")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = body_json(resp).await;
+        assert_eq!(body, serde_json::json!(["Alice", "Bob"]));
+    }
+
+    #[tokio::test]
+    async fn search_requires_query_param() {
+        // no model needed: the missing-q rejection happens before the handler
+        let resp = test_app()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/api/search")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn fresh_todo_note_lists_are_empty_arrays() {
+        // the frontend renders `!Array.isArray(x) || !x.length` empty states —
+        // the contract must stay a plain array, never null/error
+        let app = test_app();
+        for uri in ["/api/todos", "/api/notes"] {
+            let resp = app
+                .clone()
+                .oneshot(
+                    axum::http::Request::builder()
+                        .uri(uri)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::OK);
+            let body = body_json(resp).await;
+            assert_eq!(body, serde_json::json!([]), "{uri} must be an empty array");
+        }
+    }
+
+    #[tokio::test]
+    async fn assets_served_with_no_store_headers() {
+        // regression guard: assets MUST be no-store, or browsers serve stale
+        // UI after updates (this exact bug shipped once before)
+        let app = Router::new().route("/", get(index)).route("/style.css", get(css_asset));
+        for uri in ["/", "/style.css"] {
+            let resp = app
+                .clone()
+                .oneshot(
+                    axum::http::Request::builder()
+                        .uri(uri)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::OK, "{uri} must serve");
+            assert_eq!(
+                resp.headers().get("cache-control").map(|v| v.to_str().unwrap()),
+                Some("no-store"),
+                "{uri} must be no-store"
+            );
         }
     }
 
